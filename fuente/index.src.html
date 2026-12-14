@@ -5743,17 +5743,19 @@ function _setupFirebase() {
     }
     window.addEventListener('pagehide', _histFlush);
     window._histFlush = _histFlush;
+    const _histIdx = {};   // por clave: Set de "_tsRaw|cod" para saber al instante si el cambio ya está (antes se recorría todo el historial por cada evento)
     function guardarEnHistorialLocal(key, entry) {
       try {
-        const hist = _histBuf[key] || JSON.parse(localStorage.getItem(key)||'[]');
-        _histBuf[key] = hist;
-        const yaExiste = hist.some(h => {
-          // Comparar por timestamp ISO real cuando esté disponible (más confiable que el string ya formateado)
-          if (h._tsRaw && entry._tsRaw) return h._tsRaw === entry._tsRaw && h.cod === entry.cod;
-          return h.ts === entry.ts && h.cod === entry.cod && h.a === entry.a && h.user === entry.user;
-        });
+        let hist = _histBuf[key];
+        if (!hist) { hist = JSON.parse(localStorage.getItem(key)||'[]'); _histBuf[key] = hist; delete _histIdx[key]; }
+        let ix = _histIdx[key];
+        if (!ix) { ix = _histIdx[key] = { s: new Set(), sin: [] }; hist.forEach(h => { if (h._tsRaw) ix.s.add(h._tsRaw + '|' + h.cod); else ix.sin.push(h); }); }
+        if (entry._lazyTs && !entry._tsRaw) { entry.ts = new Date(entry._tsRaw).toLocaleString('es-CL'); delete entry._lazyTs; }
+        const yaExiste = entry._tsRaw ? (ix.s.has(entry._tsRaw + '|' + entry.cod) || (entry._lazyTs ? false : ix.sin.some(h => h.ts === entry.ts && h.cod === entry.cod && h.a === entry.a && h.user === entry.user)))
+          : hist.some(h => h.ts === entry.ts && h.cod === entry.cod && h.a === entry.a && h.user === entry.user);
         if (yaExiste) return;
-        hist.unshift(entry);
+        if (entry._lazyTs) { entry.ts = new Date(entry._tsRaw).toLocaleString('es-CL'); delete entry._lazyTs; }
+        hist.unshift(entry); if (entry._tsRaw) ix.s.add(entry._tsRaw + '|' + entry.cod);
         if (hist.length > 5000) hist.pop();
         clearTimeout(_histT); _histT = setTimeout(_histFlush, 800);
       } catch(e) { console.error('guardarEnHistorialLocal falló', e); }
@@ -5785,6 +5787,7 @@ function _setupFirebase() {
     }
     function cbEncolar(d) { _cbQ.push(d); if (!_cbOn) { _cbOn = true; setTimeout(cbDrain, 30); } }
     window._cbEncolar = cbEncolar;
+    let _rpQ = [], _rpOn = false;
     cambRef.on('child_added', snap => {
       try {
       const d = snap.val();
@@ -5802,6 +5805,22 @@ function _setupFirebase() {
         cbEncolar(d);
         return;
       }
+      if (esReplay) { rpEncolar(d, changeTs); return; }
+      procesarCambio(d, changeTs, false);
+      } catch(outerErr) {
+        console.error('Firebase listener: error general en child_added', outerErr);
+      }
+    });
+    // Reproducción del log al abrir: miles de eventos se procesan en tandas cortas (cede el hilo) para que el login y la pantalla respondan en la Zebra
+    function rpEncolar(d, ts) { _rpQ.push([d, ts]); if (!_rpOn) { _rpOn = true; setTimeout(rpDrain, 30); } }
+    function rpDrain() {
+      const t0 = Date.now();
+      while (_rpQ.length && Date.now() - t0 < 20) { const x = _rpQ.shift(); procesarCambio(x[0], x[1], true); }
+      if (_rpQ.length) { setTimeout(rpDrain, 60); return; }
+      _rpOn = false;
+    }
+    function procesarCambio(d, changeTs, esReplay) {
+      try {
       const esEcoLocal = d.saveId && window._recentLocalSaves && window._recentLocalSaves.has(d.saveId);
       try { (window._fbVistos = window._fbVistos || {})[(d.tipo||'') + '|' + d.cod + '|' + String(d.de||'').toUpperCase() + '|' + String(d.a||'').toUpperCase()] = changeTs || 1; } catch(e) {}
       if (d.tipo === 'ubic') {
@@ -5821,15 +5840,15 @@ function _setupFirebase() {
               else if (d.a) { parts.push(d.a); p.ubic = parts.join(','); } // no se encontró: agrega la nueva
             }
           });
-        if (!esEcoLocal) guardarEnHistorialLocal('dimerc_hist', { ts: new Date(d.ts).toLocaleString('es-CL'), _tsRaw: d.ts, tipo:'📍 Ubicación', cod: d.cod, desc: d.desc, de: d.de, a: d.a, user: d.user });
+        if (!esEcoLocal) guardarEnHistorialLocal('dimerc_hist', { ts: '', _lazyTs: 1, _tsRaw: d.ts, tipo:'📍 Ubicación', cod: d.cod, desc: d.desc, de: d.de, a: d.a, user: d.user });
       } else if (d.tipo === 'stock') {
         if (typeof DATA !== 'undefined')
           prodsDe(d.cod).forEach(p => { p.stock = parseInt(d.a)||0; });
-        if (!esEcoLocal) guardarEnHistorialLocal('dimerc_hist', { ts: new Date(d.ts).toLocaleString('es-CL'), _tsRaw: d.ts, tipo:'📦 Stock', cod: d.cod, desc: d.desc, de: d.de, a: d.a, user: d.user });
+        if (!esEcoLocal) guardarEnHistorialLocal('dimerc_hist', { ts: '', _lazyTs: 1, _tsRaw: d.ts, tipo:'📦 Stock', cod: d.cod, desc: d.desc, de: d.de, a: d.a, user: d.user });
       } else if (d.tipo === 'vcto') {
         if (typeof DATA !== 'undefined')
           prodsDe(d.cod).forEach(p => { p.vcto = d.a; p.tieneVz = 'S'; });
-        if (!esEcoLocal) guardarEnHistorialLocal('dimerc_vcto_hist', { ts: new Date(d.ts).toLocaleString('es-CL'), _tsRaw: d.ts, cod: d.cod, desc: d.desc, de: d.de, a: d.a, user: d.user });
+        if (!esEcoLocal) guardarEnHistorialLocal('dimerc_vcto_hist', { ts: '', _lazyTs: 1, _tsRaw: d.ts, cod: d.cod, desc: d.desc, de: d.de, a: d.a, user: d.user });
       } else if (d.tipo === 'nuevo') {
         if (typeof DATA !== 'undefined') {
           const calle = (d.a||'').split('-')[1] || '';
@@ -5839,7 +5858,7 @@ function _setupFirebase() {
           if (d.vidaUtil) np.vidaUtil = d.vidaUtil;
           registrarProductoNuevo(np);
         }
-        if (!esEcoLocal) guardarEnHistorialLocal('dimerc_hist', { ts: new Date(d.ts).toLocaleString('es-CL'), _tsRaw: d.ts, tipo:'🆕 Nuevo Producto', cod: d.cod, desc: d.desc, de: '—', a: d.a, user: d.user });
+        if (!esEcoLocal) guardarEnHistorialLocal('dimerc_hist', { ts: '', _lazyTs: 1, _tsRaw: d.ts, tipo:'🆕 Nuevo Producto', cod: d.cod, desc: d.desc, de: '—', a: d.a, user: d.user });
       }
       try {
         renderAgrupado(esReplay);
@@ -5850,7 +5869,8 @@ function _setupFirebase() {
       } catch(outerErr) {
         console.error('Firebase listener: error general en child_added', outerErr);
       }
-    });
+    }
+
 
   // ── Escuchar actualizaciones de stock por zona en tiempo real ──
   db.ref('stock').on('child_changed', snap => {
@@ -11506,16 +11526,24 @@ body.locked #voz-fab,body.locked #voz-panel{display:none!important}
     }
   }
   var ocupado = false, pendiente = false, ultimo = 0;
-  function pasada() {
+  var sucios = [];   // contenedores cuyo contenido cambió: solo se revisan ellos (antes se recorría toda la página en cada cambio)
+  function buscar(raiz, sel) {
+    var r = [], l, i;
+    if (raiz.matches && raiz.matches(sel)) r.push(raiz);
+    l = raiz.querySelectorAll(sel); for (i = 0; i < l.length; i++) r.push(l[i]);
+    return r;
+  }
+  function pasada(raices) {
     ocupado = true;
     try {
       if (!reglas) leerReglas();
-      var i, j, els, e;
+      var i, j, els, e, k, R = raices && raices.length ? raices : [document];
       for (i = 0; i < reglas.length; i++) {
         var sels = reglas[i].sel.split(',');
         for (j = 0; j < sels.length; j++) {
           if (/:(hover|active|focus|checked|disabled|before|after)/.test(sels[j]) || /^@/.test(sels[j].trim())) continue;
-          try { els = document.querySelectorAll(sels[j].trim().replace(/^.*\}\s*/, '')); } catch (x) { continue; }
+          var sq = sels[j].trim().replace(/^.*\}\s*/, ''); els = [];
+          try { for (k = 0; k < R.length; k++) els = els.concat(buscar(R[k], sq)); } catch (x) { continue; }
           for (e = 0; e < els.length; e++) {
             var dd = reglas[i].d; if (!/(flex|grid)/.test(dd.display || '') && !/(flex|grid)/.test(getComputedStyle(els[e]).display)) continue;
             if (!dd.display) { dd = {}; for (var kk in reglas[i].d) dd[kk] = reglas[i].d[kk]; dd.display = getComputedStyle(els[e]).display; }
@@ -11523,7 +11551,7 @@ body.locked #voz-fab,body.locked #voz-panel{display:none!important}
           }
         }
       }
-      els = document.querySelectorAll('[style*="gap"],[style*="grid"]');
+      els = []; for (k = 0; k < R.length; k++) els = els.concat(buscar(R[k], '[style*="gap"],[style*="grid"]'));
       for (e = 0; e < els.length; e++) {
         var d2 = decls(els[e].getAttribute('style') || ''); if (!(d2.gap || d2['grid-gap'] || /grid/.test(d2.display || ''))) continue;
         if (/grid/.test(d2.display || '') && els[e].__cgDone) { /* mantiene display flex ya aplicado */ }
@@ -11535,11 +11563,19 @@ body.locked #voz-fab,body.locked #voz-panel{display:none!important}
   }
   function programar() {
     if (pendiente) return; pendiente = true;
-    setTimeout(function () { pendiente = false; pasada(); }, Math.max(120, 400 - (Date.now() - ultimo)));
+    setTimeout(function () {
+      pendiente = false;
+      var r = sucios; sucios = [];
+      r = r.filter(function (n, i) { return n.isConnected !== false && document.body.contains(n) && r.indexOf(n) === i; });
+      if (!r.length) return;
+      // si un contenedor está dentro de otro marcado, basta el externo
+      r = r.filter(function (n) { return !r.some(function (o) { return o !== n && o.contains(n); }); });
+      pasada(r.length > 40 ? null : r);
+    }, Math.max(150, 500 - (Date.now() - ultimo)));
   }
   function iniciar() {
     pasada();
-    try { new MutationObserver(function (m) { if (!ocupado) programar(); }).observe(document.body, { childList: true, subtree: true }); } catch (e) { setInterval(pasada, 1500); }
+    try { new MutationObserver(function (m) { if (ocupado) return; for (var i = 0; i < m.length; i++) if (m[i].target && m[i].target.nodeType === 1 && sucios.indexOf(m[i].target) < 0) sucios.push(m[i].target); programar(); }).observe(document.body, { childList: true, subtree: true }); } catch (e) { setInterval(function () { pasada(); }, 1500); }
     window.addEventListener('resize', programar);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
