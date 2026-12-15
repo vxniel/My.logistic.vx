@@ -384,6 +384,7 @@ body.locked #section-creapallets,
 body.locked #section-conteointerno,
 body.locked #section-recepcion,
 body.locked #section-planificacion,
+body.locked #section-proyeccion,
 body.locked #section-barcode,
 body.locked #section-trazabilidad,
 body.locked #section-produccion{display:none!important}
@@ -853,6 +854,7 @@ body.locked #section-produccion{display:none!important}
         <button class="nav-dropdown-item" id="tab-mapa" onclick="switchTab('mapa')">🏗️ Mapa Virtual</button>
         <button class="nav-dropdown-item" id="tab-trazabilidad" onclick="switchTab('trazabilidad')">🧭 Trazabilidad</button>
         <button class="nav-dropdown-item" id="tab-planificacion" onclick="switchTab('planificacion')">🗓️ Planificación</button>
+        <button class="nav-dropdown-item" id="tab-proyeccion" onclick="switchTab('proyeccion')">📈 Proyección</button>
       </div>
     </div>
   </div>
@@ -2007,6 +2009,7 @@ function switchTab(tab) {
   document.getElementById('section-conteointerno').style.display = tab==='conteointerno' ? '' : 'none';
   document.getElementById('section-recepcion').style.display = tab==='recepcion' ? '' : 'none';
   document.getElementById('section-planificacion').style.display = tab==='planificacion' ? '' : 'none';
+  document.getElementById('section-proyeccion').style.display = tab==='proyeccion' ? '' : 'none';
   document.getElementById('section-barcode').style.display = tab==='barcode' ? '' : 'none';
   document.getElementById('section-trazabilidad').style.display = tab==='trazabilidad' ? '' : 'none';
   document.getElementById('section-produccion').style.display = tab==='produccion' ? '' : 'none';
@@ -2016,7 +2019,7 @@ function switchTab(tab) {
 
   // Marcar el grupo padre como activo si el tab elegido vive dentro de un dropdown
   const gestionTabs = ['modif','ubic','consec','consolidado','creapallets','conteointerno','recepcion','barcode','produccion'];
-  const reportesTabs = ['vcto','indic','turno','rotacion','mapa','trazabilidad','planificacion'];
+  const reportesTabs = ['vcto','indic','turno','rotacion','mapa','trazabilidad','planificacion','proyeccion'];
   document.getElementById('tab-group-gestion').classList.toggle('active', gestionTabs.includes(tab));
   document.getElementById('tab-group-reportes').classList.toggle('active', reportesTabs.includes(tab));
 
@@ -2035,6 +2038,7 @@ function switchTab(tab) {
   if(tab==='conteointerno') { initCIFecha(); renderCI(); }
   if(tab==='recepcion') { initRecFecha(); setTimeout(function(){ var i=document.getElementById('rec-pallet'); if(i) i.focus(); }, 50); }
   if(tab==='planificacion') { planInit(); }
+  if(tab==='proyeccion') { renderProyeccion(); }
   if(tab==='barcode') { bcReset(); }
   if(tab==='trazabilidad') { trzReset(); }
   if(tab==='produccion') { prodReset(); renderProdList(); pedEntrar(); }
@@ -3467,6 +3471,18 @@ function nuevoProductoSave() {
 
   </div>
 </div><!-- /section-planificacion -->
+
+<!-- ===== SECCIÓN PROYECCIÓN ===== -->
+<div id="section-proyeccion" style="display:none">
+  <div class="mod-wrap">
+    <div class="mod-card">
+      <div class="mod-step-label">📈 Proyección de carga</div>
+      <div class="mod-step-desc" id="proy-hoy-fecha" style="text-transform:capitalize"></div>
+      <div id="proy-hoy" style="margin-top:10px"></div>
+    </div>
+    <div id="proy-dash"></div>
+  </div>
+</div><!-- /section-proyeccion -->
 
 <div id="section-turno" style="display:none">
   <div class="mod-wrap">
@@ -5892,6 +5908,7 @@ function _setupFirebase() {
     if (typeof renderIndicadores === 'function' && document.getElementById('section-indic') && document.getElementById('section-indic').style.display !== 'none') {
       renderIndicadores();
     }
+    try { if (typeof renderProyeccion === 'function' && document.getElementById('section-proyeccion').style.display !== 'none') renderProyeccion(); } catch(e) {}
   });
 
   // ── Escuchar Rotación en tiempo real (sincroniza entre dispositivos) ──
@@ -8231,6 +8248,93 @@ function exportCPPDF() {
   doc.setFontSize(9);
   doc.text('By: Vxniel', 40, doc.internal.pageSize.getHeight() - 20);
   doc.save(`CreaPallets(${fecha}).pdf`);
+}
+
+// ───────── PROYECCIÓN ─────────
+// Estima los bultos del día con los Totales del Día ya registrados: nivel reciente (mediana de los últimos 15 días con movimiento)
+// ajustado por el comportamiento típico de ese día de la semana. El margen sale de probar el mismo método sobre los días pasados.
+const PROY_FERIADOS = ['01-01', '01-05', '21-05', '29-06', '16-07', '15-08', '18-09', '19-09', '12-10', '31-10', '01-11', '08-12', '25-12'];
+const PROY_DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const PROY_COL = { v: '#58a6ff', c: '#f0883e', p: '#3fb950', t: '#8b949e' };
+function proyNum(n) { return Math.round(n).toLocaleString('es-CL'); }
+function proyKey(d) { return ('0' + d.getDate()).slice(-2) + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + d.getFullYear(); }
+function proyHabil(d) { const w = d.getDay(); return w >= 1 && w <= 5 && PROY_FERIADOS.indexOf(proyKey(d).slice(0, 5)) < 0; }
+function proySerie() {
+  let o = {}; try { o = JSON.parse(localStorage.getItem('dimerc_totales_dia') || '{}') || {}; } catch(e) {}
+  return Object.keys(o).map(k => { const p = k.split('-'), r = o[k] || {}, v = +r.volumen || 0, c = +r.conveyor || 0; return { k: k, d: new Date(+p[2], +p[1] - 1, +p[0]), n: +r.notas || 0, v: v, c: c, t: v + c }; }).filter(x => x.t > 0 && !isNaN(x.d.getTime())).sort((a, b) => a.d - b.d);
+}
+function proyMed(a) { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+function proyQ(a, q) { const s = a.slice().sort((x, y) => x - y); if (!s.length) return 0; const i = (s.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i); return s[lo] + (s[hi] - s[lo]) * (i - lo); }
+function proyPred(hist, fecha) {
+  if (hist.length < 5) return null;
+  const rec = hist.slice(-15), base = proyMed(rec.map(x => x.t)), wd = fecha.getDay();
+  const mismos = hist.filter(x => x.d.getDay() === wd).map(x => x.t), medAll = proyMed(hist.map(x => x.t));
+  let f = 1;
+  if (mismos.length && medAll) { f = Math.max(0.7, Math.min(1.3, proyMed(mismos) / medAll)); f = 1 + (f - 1) * mismos.length / (mismos.length + 3); }
+  const sh = rec.reduce((s, x) => s + x.v, 0) / (rec.reduce((s, x) => s + x.t, 0) || 1);
+  return { t: base * f, f: f, base: base, v: base * f * sh, c: base * f * (1 - sh), n: proyMed(rec.map(x => x.n)) * (1 + (f - 1) / 2) };
+}
+function proyModelo(serie) {
+  const rat = [];
+  for (let i = 10; i < serie.length; i++) { const p = proyPred(serie.slice(0, i), serie[i].d); if (p && p.t > 0) rat.push(serie[i].t / p.t); }
+  return { lo: rat.length >= 8 ? Math.min(1, proyQ(rat, 0.2)) : 0.6, hi: rat.length >= 8 ? Math.max(1, proyQ(rat, 0.8)) : 1.5, err: rat.length ? proyMed(rat.map(r => Math.abs(r - 1))) : null, n: rat.length };
+}
+function proyProxDias(desde, n) { const r = []; const d = new Date(desde.getFullYear(), desde.getMonth(), desde.getDate()); while (r.length < n) { if (proyHabil(d)) r.push(new Date(d)); d.setDate(d.getDate() + 1); } return r; }
+function proyTile(tit, val, sub, col) { return `<div style="flex:1 1 130px;background:#0d1117;border:1px solid #30363d;border-radius:10px;padding:10px;margin:0 8px 8px 0;min-width:120px"><div style="font-size:11px;color:#8b949e">${tit}</div><div style="font-size:22px;font-weight:800;color:${col || '#fff'}">${val}</div><div style="font-size:11px;color:#8b949e">${sub || ''}</div></div>`; }
+function proyBarrasSVG(ser, pr) {
+  const W = 600, H = 190, pl = 34, pb = 22, pt = 10, datos = ser.slice(-30).map(x => ({ v: x.v, c: x.c, l: x.k.slice(0, 5) }));
+  if (pr) datos.push({ v: pr.v, c: pr.c, l: pr.l, p: 1 });
+  const mx = Math.max.apply(null, datos.map(x => x.v + x.c).concat([1])), bw = (W - pl) / datos.length, h = H - pb - pt;
+  const med = proyMed(ser.slice(-30).map(x => x.t)); let g = '';
+  [0, 0.5, 1].forEach(q => { const y = pt + h - h * q; g += `<line x1="${pl}" y1="${y}" x2="${W}" y2="${y}" stroke="#21262d"/><text x="${pl - 4}" y="${y + 3}" fill="#8b949e" font-size="9" text-anchor="end">${proyNum(mx * q)}</text>`; });
+  datos.forEach((x, i) => {
+    const hv = h * x.v / mx, hc = h * x.c / mx, xx = pl + i * bw + 1, w = Math.max(1, bw - 2), op = x.p ? 0.55 : 1;
+    g += `<rect x="${xx}" y="${pt + h - hc}" width="${w}" height="${hc}" fill="${PROY_COL.c}" opacity="${op}"/><rect x="${xx}" y="${pt + h - hc - hv}" width="${w}" height="${hv}" fill="${x.p ? PROY_COL.p : PROY_COL.v}" opacity="${op}"/>`;
+    if (x.p) g += `<rect x="${xx - 1}" y="${pt + h - hc - hv - 1}" width="${w + 2}" height="${hc + hv + 1}" fill="none" stroke="${PROY_COL.p}" stroke-dasharray="3 2"/>`;
+    if (i % 5 === 0 || x.p) g += `<text x="${xx + w / 2}" y="${H - 8}" fill="#8b949e" font-size="9" text-anchor="middle">${x.l}</text>`;
+  });
+  const ym = pt + h - h * med / mx;
+  g += `<line x1="${pl}" y1="${ym}" x2="${W}" y2="${ym}" stroke="#d29922" stroke-dasharray="4 3"/><text x="${W}" y="${ym - 3}" fill="#d29922" font-size="9" text-anchor="end">mediana ${proyNum(med)}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">${g}</svg>`;
+}
+function proyHBarras(items, color) {
+  const mx = Math.max.apply(null, items.map(x => x.val).concat([1]));
+  return items.map(x => `<div style="display:flex;align-items:center;margin-bottom:6px;font-size:12px"><div style="width:84px;color:#8b949e;text-transform:capitalize">${x.lab}</div><div style="flex:1;background:#161b22;border-radius:4px;height:16px"><div style="width:${Math.max(2, 100 * x.val / mx)}%;height:16px;border-radius:4px;background:${color}"></div></div><div style="width:92px;text-align:right;font-weight:700">${proyNum(x.val)}<span style="color:#8b949e;font-weight:400;font-size:10px"> ${x.sub || ''}</span></div></div>`).join('');
+}
+function renderProyeccion() {
+  const hoy = new Date(), ser = proySerie(), kHoy = proyKey(hoy), real = ser.filter(x => x.k === kHoy)[0];
+  document.getElementById('proy-hoy-fecha').textContent = 'Hoy · ' + PROY_DIAS[hoy.getDay()] + ' ' + kHoy;
+  const box = document.getElementById('proy-hoy'), dash = document.getElementById('proy-dash');
+  const hist = ser.filter(x => x.d < new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()));
+  if (hist.length < 5) { box.innerHTML = '<div style="font-size:12px;color:#8b949e">Se necesitan al menos 5 días con Totales del Día registrados para proyectar (hay ' + hist.length + ').</div>'; dash.innerHTML = ''; return; }
+  const mod = proyModelo(hist), habil = proyHabil(hoy), fObj = habil ? new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) : proyProxDias(hoy, 1)[0];
+  const pr = proyPred(hist, fObj), lo = pr.t * mod.lo, hi = pr.t * mod.hi;
+  let h = '';
+  if (!habil) h += '<div style="font-size:12px;color:#d29922;margin-bottom:8px">Hoy no es día hábil (' + (hoy.getDay() % 6 === 0 ? 'fin de semana' : 'feriado') + '). Se proyecta el próximo día hábil: <b>' + PROY_DIAS[fObj.getDay()] + ' ' + proyKey(fObj).slice(0, 5) + '</b>.</div>';
+  h += '<div style="display:flex;flex-wrap:wrap">' + proyTile(habil ? 'Bultos esperados hoy' : 'Bultos esperados', '≈ ' + proyNum(pr.t), 'rango probable ' + proyNum(lo) + ' – ' + proyNum(hi), PROY_COL.p) +
+    proyTile('Volumen', '≈ ' + proyNum(pr.v), 'Conveyor ≈ ' + proyNum(pr.c), PROY_COL.v) + proyTile('Notas', '≈ ' + proyNum(pr.n), 'pedidos del día') + '</div>';
+  if (habil && real) { const dif = real.t - pr.t; h += '<div style="font-size:12px;margin-top:2px;padding:8px;border-radius:8px;background:#0d1117;border:1px solid #30363d">✅ <b>Registrado hoy: ' + proyNum(real.t) + ' bultos</b> (' + proyNum(real.v) + ' volumen + ' + proyNum(real.c) + ' conveyor · ' + real.n + ' notas) · ' + (dif >= 0 ? '+' : '') + proyNum(dif) + ' (' + (dif >= 0 ? '+' : '') + Math.round(100 * dif / pr.t) + '%) vs. lo proyectado.</div>'; }
+  else if (habil) h += '<div style="font-size:12px;color:#8b949e;margin-top:2px">Aún no hay Totales del Día registrados hoy.</div>';
+  let plan = []; try { plan = JSON.parse(localStorage.getItem('dimerc_plan_personal') || '[]').filter(x => x.fecha === fObj.getFullYear() + '-' + ('0' + (fObj.getMonth() + 1)).slice(-2) + '-' + ('0' + fObj.getDate()).slice(-2) && x.tarea === 'Picking'); } catch(e) {}
+  if (plan.length) h += '<div style="font-size:12px;margin-top:8px;color:#8b949e">👥 Con ' + plan.length + ' personas en picking según Planificación: ≈ <b style="color:#fff">' + proyNum(pr.t / plan.length) + ' bultos por persona</b>.</div>';
+  box.innerHTML = h;
+  // ── Dashboard ──
+  const rec = ser.slice(-15), mesK = hoy.getFullYear() + '-' + hoy.getMonth(), delMes = ser.filter(x => x.d.getFullYear() + '-' + x.d.getMonth() === mesK);
+  const prom = a => a.length ? a.reduce((s, x) => s + x.t, 0) / a.length : 0, picoUmbral = proyMed(ser.map(x => x.t)) * 1.8, picos = ser.filter(x => x.t >= picoUmbral);
+  let d = '<div class="mod-card"><div class="mod-step-label">📊 Resumen</div><div style="display:flex;flex-wrap:wrap;margin-top:10px">' +
+    proyTile('Promedio últimos 15 días', proyNum(prom(rec)), 'bultos por día') + proyTile('Mes en curso', proyNum(prom(delMes)), delMes.length + ' días · ' + proyNum(delMes.reduce((s, x) => s + x.t, 0)) + ' bultos') +
+    proyTile('Días registrados', ser.length, 'desde ' + ser[0].k.slice(0, 5)) + proyTile('Días pico', Math.round(100 * picos.length / ser.length) + '%', 'más de ' + proyNum(picoUmbral) + ' bultos', '#d29922') + '</div></div>';
+  d += '<div class="mod-card"><div class="mod-step-label">Últimos 30 días y proyección</div><div style="margin-top:8px">' + proyBarrasSVG(ser, { v: pr.v, c: pr.c, l: proyKey(fObj).slice(0, 5) }) + '</div>' +
+    '<div style="font-size:11px;color:#8b949e;margin-top:6px"><span style="color:' + PROY_COL.v + '">■</span> Volumen &nbsp;<span style="color:' + PROY_COL.c + '">■</span> Conveyor &nbsp;<span style="color:' + PROY_COL.p + '">■</span> Proyección (barra punteada)</div></div>';
+  const prox = proyProxDias(habil ? new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 1) : new Date(fObj.getFullYear(), fObj.getMonth(), fObj.getDate() + 1), 5);
+  d += '<div class="mod-card"><div class="mod-step-label">Próximos días hábiles</div><div style="margin-top:10px">' + proyHBarras([{ lab: PROY_DIAS[fObj.getDay()].slice(0, 3) + ' ' + proyKey(fObj).slice(0, 5), val: pr.t, sub: (habil ? 'hoy' : '') }].concat(prox.map(f => { const p = proyPred(hist, f); return { lab: PROY_DIAS[f.getDay()].slice(0, 3) + ' ' + proyKey(f).slice(0, 5), val: p.t, sub: '(' + proyNum(p.t * mod.lo) + '–' + proyNum(p.t * mod.hi) + ')' }; })), PROY_COL.p) + '</div></div>';
+  const porDia = [1, 2, 3, 4, 5].map(w => { const a = ser.filter(x => x.d.getDay() === w).map(x => x.t); return { lab: PROY_DIAS[w], val: proyMed(a), sub: 'n=' + a.length }; });
+  d += '<div class="mod-card"><div class="mod-step-label">Día típico de la semana (mediana)</div><div style="margin-top:10px">' + proyHBarras(porDia, PROY_COL.v) + '</div></div>';
+  const meses = {}; ser.forEach(x => { const k = x.d.getFullYear() + '-' + ('0' + (x.d.getMonth() + 1)).slice(-2); (meses[k] = meses[k] || []).push(x.t); });
+  d += '<div class="mod-card"><div class="mod-step-label">Promedio por mes</div><div style="margin-top:10px">' + proyHBarras(Object.keys(meses).sort().map(k => ({ lab: new Date(+k.slice(0, 4), +k.slice(5) - 1, 1).toLocaleDateString('es-CL', { month: 'short', year: '2-digit' }), val: meses[k].reduce((s, v) => s + v, 0) / meses[k].length, sub: meses[k].length + ' d' })), PROY_COL.t) + '</div></div>';
+  d += '<div class="mod-card"><div class="mod-step-label">Días pico</div><div style="font-size:12px;margin-top:8px;color:#8b949e">' + (picos.length ? picos.sort((a, b) => b.t - a.t).slice(0, 6).map(x => '<b style="color:#d29922">' + x.k.slice(0, 5) + '</b> ' + proyNum(x.t) + ' bultos (' + proyNum(x.v) + ' volumen)').join('<br>') : 'Sin días pico registrados.') + '</div><div style="font-size:11px;color:#6e7681;margin-top:6px">Los picos suelen venir por Volumen (ingresos grandes), no por Conveyor. La proyección usa la mediana para que un pico no la distorsione, y por eso el rango probable llega más arriba.</div></div>';
+  d += '<div class="mod-card"><div style="font-size:11px;color:#8b949e">ℹ️ Estimación con ' + ser.length + ' días registrados. Al probar el método sobre los días pasados (' + mod.n + ' casos), el error típico fue de ±' + (mod.err != null ? Math.round(mod.err * 100) : '—') + '%. Entre más días se registren en Totales del Día, más precisa. No considera avisos de llegadas ni feriados móviles.</div></div>';
+  dash.innerHTML = d;
 }
 
 // ───────── PLANIFICACIÓN ─────────
