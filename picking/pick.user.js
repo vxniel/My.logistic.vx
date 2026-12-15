@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Picking asistido Dimerc CCP
 // @namespace    dimerc-ccp
-// @version      3.9
+// @version      3.10
 // @description  Usa la rotacion de la app: abre tu zona primero (PB/FV/F), luego las otras; pone la ubicacion y el producto se escanea a mano
 // @match        http://10.10.180.248/*
 // @run-at       document-end
@@ -16,7 +16,7 @@
   function cfgGet() { try { return JSON.parse(localStorage.getItem(K) || '{}'); } catch (e) { return {}; } }
   function cfgSet(c) { try { localStorage.setItem(K, JSON.stringify(c)); } catch (e) {} }
   var cfg = cfgGet(); if (!cfg.zona) cfg.zona = '*'; if (!cfg.modo) cfg.modo = 'auto'; if (cfg.auto === undefined) cfg.auto = true; if (!cfg.orden) cfg.orden = 'lista'; if (cfg.voz === undefined) cfg.voz = true; if (cfg.tono === undefined) cfg.tono = true; if (!cfg.calle) cfg.calle = '*'; if (cfg.min === undefined) cfg.min = true; if (!cfg.estr) cfg.estr = { PB: '22-29', FV: '1-8', F: '11-14' };
-  var recov = {}, hechos = {}, idx = 0, ultCod = '', ultUb = '', ultFill = 0, vioMsg = false, vioErr = false, aviso = '', avisoHasta = 0, items = [], uInp = null, pInp = null;
+  var recov = {}, hechos = {}, idx = 0, ultCod = '', ultUb = '', ultFill = 0, vioBulto = false, vioMsg = false, vioErr = false, aviso = '', avisoHasta = 0, items = [], uInp = null, pInp = null;
 
   function vis(el) { return !!(el && el.offsetWidth && el.offsetHeight); }
   function txt(el) { return (el.textContent || '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, ''); }
@@ -338,6 +338,8 @@
       if (pm) { hechos[pm.cod + pm.ub] = 1; ultCod = ''; }
     }
     if (!msg) vioMsg = false;
+    // El ERP indica "BULTO PIQUEADO" cuando el bulto quedó terminado: se dice en voz alta una sola vez
+    var bp = /BULTO\s+PIQUEADO/i.test(body); if (bp && !vioBulto) { vioBulto = true; hablar('Bulto piqueado'); } if (!bp) vioBulto = false;
     // Error del ERP "Ubicación no corresponde al bulto": saltar esa ubicación (no volver a escribirla en bucle)
     var err = /no\s+corresponde|Oops/i.test(body);
     if (err && !vioErr) { vioErr = true; var pe = pendientes()[0]; if (pe && ultCod === pe.cod + pe.ub) { hechos[pe.cod + pe.ub] = 1; ultCod = ''; aviso = '⚠️ ' + pe.ub + ' rechazada por el ERP (bulto): saltada'; avisoHasta = new Date().getTime() + 12000; } }
