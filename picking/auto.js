@@ -331,9 +331,14 @@
     if (!msg) vioMsg = false;
     // El ERP indica "BULTO PIQUEADO" cuando el bulto quedó terminado: se dice en voz alta una sola vez
     var bp = /BULTO\s+PIQUEADO/i.test(body); if (bp && !vioBulto) { vioBulto = true; hablar('Bulto piqueado'); } if (!bp) vioBulto = false;
-    // Error del ERP "Ubicación no corresponde al bulto": saltar esa ubicación (no volver a escribirla en bucle)
+    // Error del ERP "Ubicación no corresponde al bulto": si aparece justo después de que el script escribió la ubicación (<2 s), la rechazó el ERP -> se salta para no repetirla en bucle.
+    // Si aparece después (se escaneó un código equivocado) NO se salta: se avisa por voz y se puede volver a escanear el mismo producto.
     var err = /no\s+corresponde|Oops/i.test(body);
-    if (err && !vioErr) { vioErr = true; var pe = pendientes()[0]; if (pe && ultCod === pe.cod + pe.ub) { hechos[pe.cod + pe.ub] = 1; ultCod = ''; aviso = '⚠️ ' + pe.ub + ' rechazada por el ERP (bulto): saltada'; avisoHasta = new Date().getTime() + 12000; } }
+    if (err && !vioErr) {
+      vioErr = true; var pe = pendientes()[0], ahoraE = new Date().getTime();
+      if (pe && ultCod === pe.cod + pe.ub && ahoraE - ultFill < 2000) { hechos[pe.cod + pe.ub] = 1; ultCod = ''; aviso = '⚠️ ' + pe.ub + ' rechazada por el ERP: saltada'; avisoHasta = ahoraE + 12000; }
+      else { ultCod = ''; hablar('No es el código correcto'); aviso = '⚠️ Código incorrecto: vuelve a escanear (⏭ para saltar)'; avisoHasta = ahoraE + 8000; }
+    }
     if (!err) vioErr = false;
     var dlg = (/OK!|PIQUEADO|swal2?-/i.test(body) && (document.querySelector('.swal2-container,.sweet-alert,.swal-overlay,.modal.in,.modal.show') !== null)) || err;
     var cq = pantallaCantidad(body); if (cq && !enCant) { enCant = true; hablar('Cantidad ' + String(cq).replace(',', ' coma ')); } if (!cq) enCant = false;
