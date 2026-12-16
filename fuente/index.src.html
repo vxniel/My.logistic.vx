@@ -5966,22 +5966,26 @@ function _setupFirebase() {
   // sesión seguía abierta en el producto exacto (Modificar > Stock escuchando ese cod).
   // Con esto, cualquier cambio guardado se refleja en TODAS las pantallas (Buscar,
   // Conteo interno, etc.) de inmediato, incluso recién abriendo la app.
-  db.ref('estado_stock').on('value', snap => {
-    const all = snap.val() || {};
-    let changed = false;
-    Object.keys(all).forEach(cod => {
-      const entry = all[cod];
-      const zonesObj = entry && entry.zones;
-      if (!zonesObj) return;
-      const total = Object.values(zonesObj).reduce((s,v) => s + (parseInt(v)||0), 0);
-      (window._prodsDe ? window._prodsDe(cod) : DATA.filter(p => p.cod === cod)).forEach(p => {
-        if (p.stock !== total) { p.stock = total; changed = true; }
-        p.zones = zonesObj;
-      });
+  // Incremental: antes cada descuento de un pick reenviaba TODO estado_stock a todos los equipos y repintaba la lista completa (app lenta).
+  // Ahora llega solo el producto que cambió y el repintado se junta en uno cada 300 ms.
+  let _esTimer = null, _esCambio = false;
+  const esAplicar = snap => {
+    const cod = snap.key, entry = snap.val(), zonesObj = entry && entry.zones;
+    if (!zonesObj) return;
+    const total = Object.values(zonesObj).reduce((s,v) => s + (parseInt(v)||0), 0);
+    (window._prodsDe ? window._prodsDe(cod) : DATA.filter(p => p.cod === cod)).forEach(p => {
+      if (p.stock !== total) { p.stock = total; _esCambio = true; }
+      p.zones = zonesObj;
     });
-    if (changed && typeof render === 'function') render();
-    if (changed) { try { const sm = document.getElementById('section-mapa'); const ed = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('mp-qty'); if (sm && sm.style.display !== 'none' && !ed) renderMapaVirtual(); } catch(e) {} }
-  });
+    clearTimeout(_esTimer);
+    _esTimer = setTimeout(() => {
+      if (!_esCambio) return; _esCambio = false;
+      if (typeof render === 'function') render();
+      try { const sm = document.getElementById('section-mapa'); const ed = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('mp-qty'); if (sm && sm.style.display !== 'none' && !ed) renderMapaVirtual(); } catch(e) {}
+    }, 300);
+  };
+  db.ref('estado_stock').on('child_added', esAplicar);
+  db.ref('estado_stock').on('child_changed', esAplicar);
 
     // ── Guardar cambio ────────────────
     window.pushCambioFirebase = function(cod, desc, de, a, user, tipo, extra, opts) {
@@ -8413,11 +8417,17 @@ try { PK_ALIAS = JSON.parse(localStorage.getItem('dimerc_pk_alias') || '{}'); } 
 function pkAliasKey(c) { return String(c || '').replace(/[^A-Za-z0-9]/g, ''); }
 function pkAliasSet(erp, cod) {
   const k = pkAliasKey(erp); if (!k || PK_ALIAS[k] === cod) return;
-  PK_ALIAS[k] = cod; try { localStorage.setItem('dimerc_pk_alias', JSON.stringify(PK_ALIAS)); } catch(e) {}
+  PK_ALIAS[k] = cod; Object.keys(_pkMemo).forEach(x => delete _pkMemo[x]); try { localStorage.setItem('dimerc_pk_alias', JSON.stringify(PK_ALIAS)); } catch(e) {}
   try { if (window._db) window._db.ref('alias_cod/' + k).set(cod); } catch(e) {}
 }
 // ub: si el código no se reconoce (p. ej. código de proveedor "P128612"), se busca el único producto de la app que tenga esa ubicación
+const _pkMemo = {};
 function pkResolverCod(c, ub) {
+  const k = c + '|' + ub, m = _pkMemo[k], t = Date.now();
+  if (m && (m.p || t - m.t < 30000)) return m.p;
+  const p = pkResolverCod0(c, ub); _pkMemo[k] = { p: p, t: t }; return p;
+}
+function pkResolverCod0(c, ub) {
   c = String(c || '').trim().replace(/\s+/g, '');
   let p = DATA.find(d => d.cod === c); if (p) return p;
   const al = PK_ALIAS[pkAliasKey(c)]; if (al) { p = DATA.find(d => d.cod === al); if (p) return p; }
@@ -8443,13 +8453,14 @@ function pkUbDe(prod, ub) {
   return u;
 }
 function pickFbListen(db) {
-  const k0 = new Date(getOfficialNow().getTime() - 45 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+  const k0 = new Date(getOfficialNow().getTime() - 35 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
   const q = db.ref('picks').orderByKey().startAt(k0);
   q.on('child_added', s => { const r = s.val(); if (!r) return; r.id = s.key; PICKS[s.key] = r; pickRefreshSoon(); if (!r.ap && !r.und) pickAplicar(db, s.key); });
   q.on('child_changed', s => { const r = s.val(); if (!r) return; r.id = s.key; PICKS[s.key] = r; pickRefreshSoon(); });
   db.ref('alias_cod').on('value', sn => {
     const v = sn.val() || {}; let ch = false;
     Object.keys(v).forEach(k => { if (PK_ALIAS[k] !== v[k]) { PK_ALIAS[k] = v[k]; ch = true; } });
+    if (ch) Object.keys(_pkMemo).forEach(x => delete _pkMemo[x]);
     if (ch) { try { localStorage.setItem('dimerc_pk_alias', JSON.stringify(PK_ALIAS)); } catch(e) {} _pkRepro = false; setTimeout(pickReprocesar, 800); pickRefreshSoon(); }
   });
   q.once('value', () => { setTimeout(pickReprocesar, 1500); });
