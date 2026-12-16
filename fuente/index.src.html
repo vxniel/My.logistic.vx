@@ -8498,8 +8498,11 @@ function pickReprocesar() {
 }
 function pickDeshacer(id) {
   const r = PICKS[id], db = window._db; if (!r || !db) return;
-  if (r.und) { alert('Este pick ya estaba deshecho.'); return; }
-  if (!confirm('¿Deshacer este pick?\n' + r.cod + ' · ' + r.ub + ' · ' + r.cant + ' un\nSe devolverán ' + (r.apl || 0) + ' un al stock de esa ubicación.')) return;
+  if (r.und) { pkModal('↩ Deshacer', 'Este pick ya estaba deshecho.', false, 'Cerrar', () => ''); return; }
+  pkModal('↩ Deshacer pick', r.cod + ' · ' + r.ub + ' · ' + r.cant + ' un\nSe devolverán ' + (r.apl || 0) + ' un al stock de esa ubicación.', false, 'Deshacer', () => { pickDeshacerOk(id); return ''; });
+}
+function pickDeshacerOk(id) {
+  const r = PICKS[id], db = window._db; if (!r || !db || r.und) return;
   db.ref('picks/' + id + '/und').transaction(cur => cur ? undefined : 1, (err, ok) => {
     if (err || !ok) return;
     db.ref('picks/' + id).update({ undUser: recUser(), undTs: getOfficialNow().toISOString() });
@@ -8511,13 +8514,28 @@ function pickDeshacer(id) {
     }, null, false);
   }, false);
 }
+// Ventana propia (los prompt/confirm del navegador de la Zebra pueden estar bloqueados)
+function pkModal(titulo, texto, conInput, okTxt, cb) {
+  const old = document.getElementById('pk-modal'); if (old) old.remove();
+  const m = document.createElement('div'); m.id = 'pk-modal';
+  m.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:99999;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:12px';
+  m.innerHTML = '<div style="background:#161b22;border:1px solid #30363d;border-radius:10px;padding:14px;max-width:420px;width:100%;max-height:95%;overflow:auto"><div style="font-weight:700;margin-bottom:6px">' + recEsc(titulo) + '</div><div style="font-size:13px;color:#c9d1d9;white-space:pre-line;margin-bottom:10px">' + recEsc(texto) + '</div>'
+    + (conInput ? '<input id="pk-modal-in" type="text" inputmode="numeric" autocomplete="off" style="width:100%;box-sizing:border-box;margin-bottom:6px" placeholder="Código de la app">' : '') + '<div id="pk-modal-msg" style="font-size:12px;color:#f0883e;min-height:16px;margin-bottom:6px"></div>'
+    + '<div style="display:flex;gap:8px"><button type="button" id="pk-modal-no" class="jaula-btn" style="flex:1">Cancelar</button><button type="button" id="pk-modal-ok" class="mod-confirm-btn" style="flex:1">' + recEsc(okTxt) + '</button></div></div>';
+  document.body.appendChild(m);
+  const inp = document.getElementById('pk-modal-in'); if (inp) setTimeout(() => { try { inp.focus(); } catch(e) {} }, 100);
+  document.getElementById('pk-modal-no').onclick = () => m.remove();
+  document.getElementById('pk-modal-ok').onclick = () => {
+    const r = cb(inp ? inp.value.trim() : ''); if (typeof r === 'string' && r) { document.getElementById('pk-modal-msg').textContent = r; return; } m.remove();
+  };
+}
 function pkVincular(id) {
-  const r = PICKS[id], db = window._db; if (!r || !db) return;
-  const v = prompt('Código de la app para el producto "' + r.cod + '" (ubicación ' + r.ub + '):', '');
-  if (!v) return; const cod = v.trim(), p = DATA.find(d => d.cod === cod);
-  if (!p) { alert('Ese código no existe en la app.'); return; }
-  if (!confirm('Vincular ' + r.cod + ' con ' + p.cod + ' ' + p.desc + '?\nLos picks con ese código se descontarán de este producto.')) return;
-  pkAliasSet(r.cod, p.cod); _pkRepro = false; setTimeout(pickReprocesar, 500);
+  const r = PICKS[id]; if (!r) return;
+  pkModal('🔗 Vincular producto', 'El ERP lo llama "' + r.cod + '" (ubicación ' + r.ub + ').\nEscribe el código del producto en la app (6 dígitos). Se descontarán todos los picks con ese código.', true, 'Vincular', v => {
+    const p = DATA.find(d => d.cod === v); if (!p) return v ? 'Ese código no existe en la app.' : 'Escribe el código.';
+    pkAliasSet(r.cod, p.cod); _pkRepro = false; setTimeout(pickReprocesar, 500); setTimeout(renderPicks, 900);
+    try { _fbToast('🔗 ' + r.cod + ' → ' + p.cod + ' ' + p.desc.slice(0, 24)); } catch(e) {}
+  });
 }
 function pkRango() {
   const v = (document.getElementById('pk-rango') || {}).value || 'hoy', hoy = getOfficialNow().toISOString().slice(0, 10), d = n => new Date(getOfficialNow().getTime() - n * 864e5).toISOString().slice(0, 10);
