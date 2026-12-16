@@ -1893,12 +1893,19 @@ function getOfficialNow() {
 
 function updateChileClock() {
   const now = getOfficialNow();
-  const timeStr = now.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  const dateStr = now.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: '2-digit', month: 'long' });
-  const t = document.getElementById('cl-clock-time');
-  const d = document.getElementById('cl-clock-date');
-  if(t) t.textContent = timeStr;
-  if(d) d.textContent = dateStr.charAt(0).toUpperCase() + dateStr.slice(1);
+  // Los formateadores se crean una sola vez (crearlos cada segundo era lo más caro del reloj en la Zebra) y el texto solo se toca si cambió
+  if (!updateChileClock._f) {
+    try {
+      updateChileClock._f = [new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: '2-digit', month: 'long' })];
+    } catch(e) { updateChileClock._f = [{ format: d => d.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago' }) }, { format: d => d.toLocaleDateString('es-CL', { timeZone: 'America/Santiago' }) }]; }
+  }
+  const timeStr = updateChileClock._f[0].format(now), dateStr = updateChileClock._f[1].format(now);
+  const t = updateChileClock._t || (updateChileClock._t = document.getElementById('cl-clock-time'));
+  const d = updateChileClock._d || (updateChileClock._d = document.getElementById('cl-clock-date'));
+  if(t && t.textContent !== timeStr) t.textContent = timeStr;
+  const ds = dateStr.charAt(0).toUpperCase() + dateStr.slice(1);
+  if(d && d.textContent !== ds) d.textContent = ds;
 }
 updateChileClock();
 syncOfficialTime().then(updateChileClock);
@@ -11953,7 +11960,7 @@ body.locked #voz-fab,body.locked #voz-panel{display:none!important}
   }
   function iniciar() {
     pasada();
-    try { new MutationObserver(function (m) { if (ocupado) return; for (var i = 0; i < m.length; i++) if (m[i].target && m[i].target.nodeType === 1 && sucios.indexOf(m[i].target) < 0) sucios.push(m[i].target); programar(); }).observe(document.body, { childList: true, subtree: true }); } catch (e) { setInterval(function () { pasada(); }, 1500); }
+    try { new MutationObserver(function (m) { if (ocupado) return; var hay = false, i, j, r, solo; for (i = 0; i < m.length; i++) { r = m[i]; if (!r.target || r.target.nodeType !== 1) continue; solo = true; for (j = 0; j < r.addedNodes.length; j++) if (r.addedNodes[j].nodeType === 1) { solo = false; break; } if (solo && r.removedNodes.length) for (j = 0; j < r.removedNodes.length; j++) if (r.removedNodes[j].nodeType === 1) { solo = false; break; } if (solo) continue; /* solo cambió texto (reloj, contadores): no puede crear cajas flex/grid */ hay = true; if (sucios.indexOf(r.target) < 0) sucios.push(r.target); } if (hay) programar(); }).observe(document.body, { childList: true, subtree: true }); } catch (e) { setInterval(function () { pasada(); }, 1500); }
     window.addEventListener('resize', programar);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
