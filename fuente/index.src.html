@@ -1717,7 +1717,14 @@ function getDedupedData() {
   const n = DATA.length; let sig = n;
   for (let i = 0; i < n; i++) sig = (sig * 31 + ((DATA[i].ubic || '').length * (i % 7 + 1))) | 0;
   const c = _gdCache;
-  if (c && c.sig === sig && c.src.length === n) { let ok = true; for (let i = 0; i < n; i++) { if (c.src[i] !== DATA[i]) { ok = false; break; } } if (ok) return c.out; }
+  if (c && c.sig === sig && c.src.length === n) {
+    let ok = true; for (let i = 0; i < n; i++) { if (c.src[i] !== DATA[i]) { ok = false; break; } }
+    if (ok) {
+      // Si algún código escribió stock/zonas/ubicación directamente en un elemento de la lista, esa copia "tapa" el valor real de DATA: se quita para ver siempre el dato vivo
+      const o = c.out; for (let i = 0; i < o.length; i++) { const x = o[i]; if (x.hasOwnProperty('stock')) delete x.stock; if (x.hasOwnProperty('zones')) delete x.zones; if (x.hasOwnProperty('ubic')) delete x.ubic; }
+      return o;
+    }
+  }
   const byCod = {};
   DATA.forEach((d, i) => {
     const e = byCod[d.cod];
