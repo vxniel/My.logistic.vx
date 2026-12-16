@@ -385,6 +385,7 @@ body.locked #section-conteointerno,
 body.locked #section-recepcion,
 body.locked #section-planificacion,
 body.locked #section-proyeccion,
+body.locked #section-picks,
 body.locked #section-barcode,
 body.locked #section-trazabilidad,
 body.locked #section-produccion{display:none!important}
@@ -855,6 +856,7 @@ body.locked #section-produccion{display:none!important}
         <button class="nav-dropdown-item" id="tab-trazabilidad" onclick="switchTab('trazabilidad')">🧭 Trazabilidad</button>
         <button class="nav-dropdown-item" id="tab-planificacion" onclick="switchTab('planificacion')">🗓️ Planificación</button>
         <button class="nav-dropdown-item" id="tab-proyeccion" onclick="switchTab('proyeccion')">📈 Proyección</button>
+        <button class="nav-dropdown-item" id="tab-picks" onclick="switchTab('picks')">🛒 Picking</button>
       </div>
     </div>
   </div>
@@ -2025,6 +2027,7 @@ function switchTab(tab) {
   document.getElementById('section-recepcion').style.display = tab==='recepcion' ? '' : 'none';
   document.getElementById('section-planificacion').style.display = tab==='planificacion' ? '' : 'none';
   document.getElementById('section-proyeccion').style.display = tab==='proyeccion' ? '' : 'none';
+  document.getElementById('section-picks').style.display = tab==='picks' ? '' : 'none';
   document.getElementById('section-barcode').style.display = tab==='barcode' ? '' : 'none';
   document.getElementById('section-trazabilidad').style.display = tab==='trazabilidad' ? '' : 'none';
   document.getElementById('section-produccion').style.display = tab==='produccion' ? '' : 'none';
@@ -2034,7 +2037,7 @@ function switchTab(tab) {
 
   // Marcar el grupo padre como activo si el tab elegido vive dentro de un dropdown
   const gestionTabs = ['modif','ubic','consec','consolidado','creapallets','conteointerno','recepcion','barcode','produccion'];
-  const reportesTabs = ['vcto','indic','turno','rotacion','mapa','trazabilidad','planificacion','proyeccion'];
+  const reportesTabs = ['vcto','indic','turno','rotacion','mapa','trazabilidad','planificacion','proyeccion','picks'];
   document.getElementById('tab-group-gestion').classList.toggle('active', gestionTabs.includes(tab));
   document.getElementById('tab-group-reportes').classList.toggle('active', reportesTabs.includes(tab));
 
@@ -2054,6 +2057,7 @@ function switchTab(tab) {
   if(tab==='recepcion') { initRecFecha(); setTimeout(function(){ var i=document.getElementById('rec-pallet'); if(i) i.focus(); }, 50); }
   if(tab==='planificacion') { planInit(); }
   if(tab==='proyeccion') { renderProyeccion(); }
+  if(tab==='picks') { renderPicks(); }
   if(tab==='barcode') { bcReset(); }
   if(tab==='trazabilidad') { trzReset(); }
   if(tab==='produccion') { prodReset(); renderProdList(); pedEntrar(); }
@@ -3498,6 +3502,22 @@ function nuevoProductoSave() {
     <div id="proy-dash"></div>
   </div>
 </div><!-- /section-proyeccion -->
+
+<!-- ===== SECCIÓN PICKING (registro desde el script del ERP) ===== -->
+<div id="section-picks" style="display:none">
+  <div class="mod-wrap">
+    <div class="mod-card">
+      <div class="mod-step-label">🛒 Picking por usuario</div>
+      <div class="mod-step-desc">Cada pick que hace el script en la Zebra queda aquí y se descuenta del stock de la ubicación pickeada.</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center">
+        <select id="pk-rango" onchange="renderPicks()" style="flex:1 1 140px;min-width:140px"><option value="hoy">Hoy</option><option value="ayer">Ayer</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option></select>
+        <button class="jaula-btn" onclick="exportarPicks()">📥 Excel</button>
+      </div>
+      <div id="pk-info" class="mod-step-desc" style="margin-top:8px"></div>
+    </div>
+    <div id="pk-dash"></div>
+  </div>
+</div><!-- /section-picks -->
 
 <div id="section-turno" style="display:none">
   <div class="mod-wrap">
@@ -5938,6 +5958,7 @@ function _setupFirebase() {
   });
 
   try { if (typeof planFbListen === 'function') planFbListen(db); } catch(e) { console.error('planificación: listener', e); }
+  try { if (typeof pickFbListen === 'function') pickFbListen(db); } catch(e) { console.error('picks: listener', e); }
 
   // ── Escuchar estado_stock en tiempo real para TODOS los productos ──
   // Este es el valor que realmente persiste entre sesiones/dispositivos: sin este
@@ -8381,6 +8402,128 @@ function planFbRefresh() {
   if (planModoAct === 'personal') { renderPlanMes(); renderPlanPersonal(); } else if (planModoAct === 'tareas') renderPlanTareas(); else renderPlanSM();
 }
 // Escucha la base común: lo que marque o cambie otro capturador aparece aquí al instante
+
+/* ===== PICKING: registros del script del ERP (nodo Firebase "picks") → descuento de stock + reporte por usuario ===== */
+let PICKS = {};
+let _pkTimer = null;
+function pkNorm(u) { return String(u || '').trim().toUpperCase(); }
+function pickFbListen(db) {
+  const k0 = new Date(getOfficialNow().getTime() - 45 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+  const q = db.ref('picks').orderByKey().startAt(k0);
+  q.on('child_added', s => { const r = s.val(); if (!r) return; r.id = s.key; PICKS[s.key] = r; pickRefreshSoon(); if (!r.ap && !r.und) pickAplicar(db, s.key); });
+  q.on('child_changed', s => { const r = s.val(); if (!r) return; r.id = s.key; PICKS[s.key] = r; pickRefreshSoon(); });
+}
+function pickRefreshSoon() {
+  clearTimeout(_pkTimer);
+  _pkTimer = setTimeout(() => { try { if (document.getElementById('section-picks').style.display !== 'none') renderPicks(); } catch (e) {} }, 400);
+}
+// Cálculo del nuevo valor de una ubicación dentro de estado_stock/<cod> (sirve para descontar y para deshacer)
+function pkMoverZona(cur, prod, ub, delta) {
+  const zones = (cur && cur.zones) ? Object.assign({}, cur.zones) : {};
+  let v;
+  if (zones[ub] != null) v = parseInt(zones[ub]) || 0;
+  else {
+    const zp = zonePrefixOf(ub);
+    if (cur && cur.zones && zones[zp] != null) { v = parseInt(zones[zp]) || 0; delete zones[zp]; }
+    else if (!(cur && cur.zones)) v = parseInt(prod && prod.stock) || 0;   // aún sin conteo propio: el stock del producto pasa a la ubicación pickeada
+    else v = 0;
+  }
+  const nuevo = Math.max(0, v + delta);
+  zones[ub] = nuevo;
+  return { zones, antes: v, nuevo };
+}
+function pickAplicar(db, id) {
+  db.ref('picks/' + id + '/ap').transaction(cur => cur ? undefined : 1, (err, ok) => {
+    if (err || !ok) return;
+    const r = PICKS[id]; if (!r) return;
+    const prod = DATA.find(d => d.cod === String(r.cod));
+    if (!r.cant || !prod) { db.ref('picks/' + id).update({ ap: r.cant ? 'sin_prod' : 'sin_cant', apl: 0 }); return; }
+    let res = null;
+    db.ref('estado_stock/' + r.cod).transaction(cur => {
+      res = pkMoverZona(cur, prod, r.ub, -Math.abs(parseFloat(r.cant) || 0));
+      return { zones: res.zones, ts: getOfficialNow().toISOString(), user: 'PICK ' + (r.user || '') };
+    }, (e2, ok2) => {
+      if (e2 || !ok2 || !res) { db.ref('picks/' + id + '/ap').set(null); return; }   // no se alcanzó a descontar: otro equipo lo reintenta
+      db.ref('picks/' + id).update({ apl: res.antes - res.nuevo, stk: Object.keys(res.zones).reduce((a, k) => a + (parseInt(res.zones[k]) || 0), 0) });
+    }, false);
+  }, false);
+}
+function pickDeshacer(id) {
+  const r = PICKS[id], db = window._db; if (!r || !db) return;
+  if (r.und) { alert('Este pick ya estaba deshecho.'); return; }
+  if (!confirm('¿Deshacer este pick?\n' + r.cod + ' · ' + r.ub + ' · ' + r.cant + ' un\nSe devolverán ' + (r.apl || 0) + ' un al stock de esa ubicación.')) return;
+  db.ref('picks/' + id + '/und').transaction(cur => cur ? undefined : 1, (err, ok) => {
+    if (err || !ok) return;
+    db.ref('picks/' + id).update({ undUser: recUser(), undTs: getOfficialNow().toISOString() });
+    if (!(r.apl > 0)) return;
+    const prod = DATA.find(d => d.cod === String(r.cod));
+    db.ref('estado_stock/' + r.cod).transaction(cur => {
+      const x = pkMoverZona(cur, prod, r.ub, +r.apl);
+      return { zones: x.zones, ts: getOfficialNow().toISOString(), user: 'DESHACER PICK ' + recUser() };
+    }, null, false);
+  }, false);
+}
+function pkRango() {
+  const v = (document.getElementById('pk-rango') || {}).value || 'hoy', hoy = getOfficialNow().toISOString().slice(0, 10), d = n => new Date(getOfficialNow().getTime() - n * 864e5).toISOString().slice(0, 10);
+  if (v === 'hoy') return [hoy, hoy, 'hoy'];
+  if (v === 'ayer') return [d(1), d(1), 'ayer'];
+  return [d(parseInt(v) - 1), hoy, 'los últimos ' + v + ' días'];
+}
+function pkLista() {
+  const [a, b] = pkRango();
+  return Object.keys(PICKS).map(k => PICKS[k]).filter(r => r.dia >= a && r.dia <= b).sort((x, y) => (x.ts < y.ts ? -1 : 1));
+}
+function pkStats(lista) {
+  const por = {};
+  lista.filter(r => !r.und).forEach(r => {
+    const u = pkNorm(r.user) || 'SIN IDENTIFICAR';
+    const o = por[u] || (por[u] = { u, lineas: 0, uni: 0, bultos: 0, sinCant: 0, zonas: {}, fuera: 0, conZona: 0, ts: [], prods: {} });
+    o.lineas++; o.uni += parseFloat(r.cant) || 0; if (r.bulto) o.bultos++; if (!r.cant) o.sinCant++;
+    const z = String(r.zona || '').toUpperCase(); o.zonas[z] = (o.zonas[z] || 0) + 1;
+    const rz = planZonaDe(r.dia, u); if (rz) { o.conZona++; if (rz !== z) o.fuera++; }
+    o.ts.push(new Date(r.ts).getTime());
+    const pr = o.prods[r.cod] || (o.prods[r.cod] = 0); o.prods[r.cod] = pr + (parseFloat(r.cant) || 0);
+  });
+  Object.keys(por).forEach(u => {
+    const o = por[u]; o.ts.sort((x, y) => x - y); let act = 0;
+    for (let i = 1; i < o.ts.length; i++) { const g = o.ts[i] - o.ts[i - 1]; if (g <= 15 * 60000) act += g; }
+    o.horas = act / 3600000; o.porHora = o.horas > 0.05 ? Math.round(o.lineas / o.horas) : null;
+  });
+  return Object.keys(por).map(k => por[k]).sort((x, y) => y.lineas - x.lineas);
+}
+function renderPicks() {
+  const dash = document.getElementById('pk-dash'); if (!dash) return;
+  const lista = pkLista(), st = pkStats(lista), vivos = lista.filter(r => !r.und), rg = pkRango()[2];
+  document.getElementById('pk-info').textContent = vivos.length + ' picks ' + (rg === 'hoy' || rg === 'ayer' ? rg : 'en ' + rg) + (lista.length > vivos.length ? ' (' + (lista.length - vivos.length) + ' deshechos)' : '');
+  if (!lista.length) { dash.innerHTML = '<div class="mod-card" style="margin-top:10px;color:#8b949e">Aún no hay picks registrados en este período. Se registran solos cuando el script de la Zebra marca un bulto piqueado (elige 👤 quién eres en el script).</div>'; return; }
+  const tot = vivos.reduce((a, r) => a + (parseFloat(r.cant) || 0), 0), max = Math.max.apply(null, st.map(o => o.lineas).concat([1]));
+  const tile = (n, l) => '<div style="flex:1 1 90px;background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px;text-align:center"><div style="font-size:20px;font-weight:700;color:#58a6ff">' + n + '</div><div style="font-size:11px;color:#8b949e">' + l + '</div></div>';
+  let h = '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">' + tile(vivos.length.toLocaleString('es-CL'), 'picks') + tile(tot.toLocaleString('es-CL'), 'unidades') + tile(vivos.filter(r => r.bulto).length, 'bultos terminados') + tile(st.length, 'personas') + '</div>';
+  h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">👥 Por persona</div>';
+  st.forEach(o => {
+    const zs = Object.keys(o.zonas).sort().map(z => recEsc(planNomZona(z)) + ' ' + o.zonas[z]).join(' · ');
+    const top = Object.keys(o.prods).sort((a, b) => o.prods[b] - o.prods[a]).slice(0, 3).map(c => { const p = DATA.find(d => d.cod === c); return recEsc(c) + (p ? ' ' + recEsc(p.desc.slice(0, 22)) : '') + ' (' + o.prods[c] + ')'; }).join('<br>');
+    h += '<div style="margin-top:12px;padding-top:10px;border-top:1px solid #21262d"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + recEsc(o.u) + '</b><span style="color:#8b949e">' + o.lineas + ' picks · ' + o.uni.toLocaleString('es-CL') + ' un</span></div>'
+      + '<div style="height:8px;background:#161b22;border-radius:4px;margin:6px 0"><div style="height:8px;width:' + Math.round(o.lineas / max * 100) + '%;background:#238636;border-radius:4px"></div></div>'
+      + '<div style="font-size:12px;color:#8b949e">⏱ ' + (o.horas ? o.horas.toFixed(1) + ' h activo' : '—') + (o.porHora ? ' · ' + o.porHora + ' picks/hora' : '') + ' · 📦 ' + o.bultos + ' bultos · zonas: ' + (zs || '—')
+      + (o.conZona ? '<br>🎯 en su zona de rotación: ' + Math.round((o.conZona - o.fuera) / o.conZona * 100) + '% (' + o.fuera + ' fuera de ella)' : '') + (o.sinCant ? '<br>⚠️ ' + o.sinCant + ' sin cantidad leída' : '') + '</div>'
+      + '<div style="font-size:11px;color:#6e7681;margin-top:4px">Más pickeados: ' + (top || '—') + '</div></div>';
+  });
+  h += '</div>';
+  h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">🧾 Últimos picks</div><div style="max-height:420px;overflow:auto;margin-top:6px">';
+  lista.slice().reverse().slice(0, 60).forEach(r => {
+    const p = DATA.find(d => d.cod === String(r.cod)), est = r.und ? '↩ deshecho' : (r.ap === 'sin_prod' ? '⚠️ producto no está en la app' : (r.ap === 'sin_cant' || !r.cant ? '⚠️ sin cantidad' : (r.ap ? '−' + (r.apl != null ? r.apl : r.cant) + ' un · stock ' + (r.stk != null ? r.stk : '') : '⏳ pendiente')));
+    h += '<div style="padding:7px 0;border-bottom:1px solid #21262d;font-size:12px;' + (r.und ? 'opacity:.5' : '') + '"><div style="display:flex;justify-content:space-between;gap:6px"><span>' + recHora(r.ts) + ' · <b>' + recEsc(pkNorm(r.user) || 'SIN IDENTIFICAR') + '</b></span><span style="color:#8b949e">' + recEsc(est) + '</span></div>'
+      + '<div>' + recEsc(r.cod) + ' ' + recEsc(p ? p.desc.slice(0, 34) : '') + '</div><div style="color:#8b949e">' + recEsc(r.ub) + ' · ' + (r.cant || '?') + ' un' + (r.bulto ? ' · bulto terminado' : '') + (r.und ? '' : ' <a href="#" onclick="pickDeshacer(\'' + recEsc(r.id) + '\');return false" style="color:#f0883e;margin-left:8px">↩ deshacer</a>') + '</div></div>';
+  });
+  dash.innerHTML = h + '</div></div>';
+}
+function exportarPicks() {
+  const l = pkLista(); if (!l.length) { alert('No hay picks en este período.'); return; }
+  const rows = l.map(r => { const p = DATA.find(d => d.cod === String(r.cod)); return { Fecha: r.dia, Hora: recHora(r.ts), Usuario: pkNorm(r.user), Código: r.cod, Descripción: p ? p.desc : '', Ubicación: r.ub, Zona: r.zona, Cantidad: r.cant, 'Bulto terminado': r.bulto ? 'Sí' : '', Estado: r.und ? 'Deshecho' : (r.ap ? 'Descontado' : 'Pendiente'), 'Descontado': r.apl != null ? r.apl : '' }; });
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Picks');
+  XLSX.writeFile(wb, 'Picking(' + pkRango()[0] + '_a_' + pkRango()[1] + ').xlsx');
+}
 function planFbListen(db) {
   [['plan_personal', PLP_KEY, true], ['plan_tareas', PLT_KEY, true], ['plan_hecho', PLH_KEY, false], ['stock_max', PSM_KEY, false]].forEach(sp => {
     let primera = true;

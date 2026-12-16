@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Picking asistido Dimerc CCP
 // @namespace    dimerc-ccp
-// @version      3.11
+// @version      3.12
 // @description  Usa la rotacion de la app: abre tu zona primero (PB/FV/F), luego las otras; pone la ubicacion y el producto se escanea a mano
 // @match        http://10.10.180.248/*
 // @run-at       document-end
@@ -170,6 +170,59 @@
     } catch (e) {}
     return 0;
   }
+  // ---- Registro de picks hacia la app de bodega (Firebase REST). Descuenta stock y alimenta los reportes por usuario ----
+  var FB = 'https://app-bodega-dimerc-default-rtdb.firebaseio.com/picks/', KQ = 'dimerc_pk_cola', pend = null, vioPik = false, ultReg = 0, ultPk = null, enviando = false;
+  function colaGet() { try { return JSON.parse(localStorage.getItem(KQ) || '[]'); } catch (e) { return []; } }
+  function colaSet(c) { try { localStorage.setItem(KQ, JSON.stringify(c.slice(-500))); } catch (e) {} }
+  function p2(n) { return (n < 10 ? '0' : '') + n; }
+  function leerCant() {   // ubicación y producto que muestra la pantalla de Cantidad / Digitación
+    var all = document.getElementsByTagName('*'), ub = '', cod = '', i, el, t, bar = document.getElementById('pk-barra');
+    for (i = 0; i < all.length; i++) {
+      el = all[i]; if ((bar && bar.contains(el)) || !vis(el)) continue;
+      t = (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') ? el.value : (el.children.length === 0 ? el.textContent : ''); t = String(t || '').replace(/\s+/g, '');
+      if (!ub && RE_UBI.test(t)) ub = t; else if (!cod && /^[A-Za-z]?[0-9]{5,8}$/.test(t)) cod = t;
+    }
+    return { ub: ub, cod: cod };
+  }
+  function valorDig(cq) {   // lo digitado (editable); si no se encuentra, la cantidad pedida
+    var a = document.activeElement, ins = document.getElementsByTagName('input'), i, v, num = /^\d{1,4}([.,]\d+)?$/;
+    v = a && a.tagName === 'INPUT' ? String(a.value || '').replace(/\s+/g, '') : ''; if (num.test(v) && parseFloat(v.replace(',', '.')) > 0 && vis(a)) return parseFloat(v.replace(',', '.'));
+    for (i = 0; i < ins.length; i++) {
+      if (!vis(ins[i]) || ins[i].readOnly || ins[i].disabled || ins[i].type === 'hidden' || ins[i].type === 'button') continue;
+      v = String(ins[i].value || '').replace(/\s+/g, ''); if (num.test(v) && parseFloat(v.replace(',', '.')) > 0) return parseFloat(v.replace(',', '.'));
+    }
+    return parseFloat(String(cq).replace(',', '.')) || 0;
+  }
+  function registrar(c, ub, cant, bulto) {
+    var d = new Date(), dia = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()), hh = p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
+    var id = (dia.replace(/-/g, '') + 'T' + hh + '_' + c + '_' + String(ub).replace(/[.#$\[\]\/]/g, '_') + '_' + Math.floor(Math.random() * 900 + 100));
+    var r = { id: id, user: cfg.yo || '', cod: c, ub: ub, cant: cant, bulto: bulto ? 1 : 0, ts: d.toISOString(), dia: dia, zona: String(ub).split('-')[0].toUpperCase(), v: 1 };
+    var q = colaGet(); q.push(r); colaSet(q); ultReg = d.getTime(); enviarCola();
+    aviso = '✓ Pick registrado: ' + c + (cant ? ' · ' + cant + ' un' : ' (sin cantidad)') + (cfg.yo ? '' : ' · ⚠️ elige 👤 quién eres'); avisoHasta = d.getTime() + (cfg.yo ? 3000 : 9000);
+  }
+  function enviarCola() {
+    if (enviando) return; var q = colaGet(); if (!q.length) return; enviando = true;
+    var r = q[0], x = new XMLHttpRequest();
+    try {
+      x.open('PUT', FB + r.id + '.json', true); x.timeout = 10000;
+      x.onload = function () { enviando = false; if (x.status >= 200 && x.status < 300) { var c2 = colaGet(), k; for (k = 0; k < c2.length; k++) { if (c2[k].id === r.id) { c2.splice(k, 1); break; } } colaSet(c2); if (c2.length) enviarCola(); } };
+      x.onerror = x.ontimeout = function () { enviando = false; };
+      x.send(JSON.stringify(r));
+    } catch (e) { enviando = false; }
+  }
+  function seguirPick(body, cq) {
+    var now = new Date().getTime(), d, pk = /BULTO\s+PIQUEADO|PIQUEADO\.\./i.test(body);
+    if (cq) {   // pantalla Cantidad/Digitación: se recuerda lo que se va a grabar
+      d = leerCant(); if (!pend) pend = {}; pend.ub = d.ub || pend.ub || ''; pend.cod = d.cod || pend.cod || ''; pend.cant = valorDig(cq); pend.vis = now; pend.dejo = 0;
+    } else if (pend && !pend.dejo) pend.dejo = now;
+    if (pk && !vioPik) {
+      vioPik = true;
+      if (pend && pend.cod && pend.ub && pend.cant && (!pend.dejo || now - pend.dejo < 8000)) { registrar(pend.cod, pend.ub, pend.cant, /BULTO\s+PIQUEADO/i.test(body)); pend = null; }
+      else if (ultPk && now - ultReg > 15000) { registrar(ultPk.cod, ultPk.ub, 0, /BULTO\s+PIQUEADO/i.test(body)); }
+    }
+    if (!pk) vioPik = false;
+    if (pend && pend.dejo && now - pend.dejo > 8000) pend = null;
+  }
   function evt(el, tipo, kc) {
     var e;
     try {
@@ -188,7 +241,7 @@
   function llenar(it) {
     if (!uInp) return; uInp.focus(); uInp.value = it.ub;
     evt(uInp, 'input'); evt(uInp, 'change'); enterUbic();
-    ultCod = it.cod + it.ub; ultUb = it.ub; ultFill = new Date().getTime();
+    ultCod = it.cod + it.ub; ultUb = it.ub; ultFill = new Date().getTime(); ultPk = { cod: it.cod, ub: it.ub };
     hablar(limpiaDes(descDe(it)) || ('producto ' + String(it.cod).replace(/(\d)/g, '$1 ')));   // voz: descripción → (cantidad en su pantalla)
     focoHasta = new Date().getTime() + 6000; var ms = [150, 400, 800, 1400], k;
     for (k = 0; k < ms.length; k++) setTimeout(irAProducto, ms[k]);
@@ -350,7 +403,7 @@
     }
     if (!err) vioErr = false;
     var dlg = (/OK!|PIQUEADO|swal2?-/i.test(body) && (document.querySelector('.swal2-container,.sweet-alert,.swal-overlay,.modal.in,.modal.show') !== null)) || err;
-    var cq = pantallaCantidad(body); if (cq && !enCant) { enCant = true; hablar('Cantidad ' + String(cq).replace(',', ' coma ')); } if (!cq) enCant = false;
+    var cq = pantallaCantidad(body); seguirPick(body, cq); if (cq && !enCant) { enCant = true; hablar('Cantidad ' + String(cq).replace(',', ' coma ')); } if (!cq) enCant = false;
     // Recuperación: si el script dio todo por hecho pero el ERP aún muestra filas con la ubicación vacía, reintentar (1 vez por fila)
     if (cfg.auto && !sel && !pendientes().length && f.length && uInp && !uInp.value && !dlg && !msg && !err && new Date().getTime() - ultFill > 5000) {
       var rk, rc = 0; for (rk = 0; rk < f.length; rk++) { var kk = f[rk].cod + f[rk].ub; if (hechos[kk] && !recov[kk]) { recov[kk] = 1; delete hechos[kk]; rc++; } }
@@ -362,6 +415,7 @@
     if (cfg.auto && !sel && uInp && sig && !dlg && (!uInp.value || (ultUb && nU(uInp.value) === nU(ultUb) && nU(ultUb) !== nU(sig.ub))) && (ultCod !== sig.cod + sig.ub || new Date().getTime() - ultFill > 6000)) llenar(sig);
     pintar();
   }
+  setInterval(enviarCola, 15000); enviarCola();
   montar(); cargarRot(); tick(); setInterval(tick, 800); setInterval(cargarRot, 600000);
   window.__pkAuto = { mostrar: function () { barra.style.display = 'flex'; } };
 })();
