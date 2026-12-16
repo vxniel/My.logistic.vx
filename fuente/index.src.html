@@ -3619,7 +3619,7 @@ function nuevoProductoSave() {
       <div id="consol-modo-toggle"></div>
       <div id="consol-pallet-num-wrap" style="display:none;margin-top:10px">
         <div class="mod-step-desc" style="margin-bottom:6px">Código de barra producto</div>
-        <div class="sbox"><span class="sico">🟦</span><input id="consol-pallet-num" type="text" inputmode="numeric" placeholder="Ej: 524801"/></div>
+        <div class="sbox"><span class="sico">🟦</span><input id="consol-pallet-num" type="text" placeholder="Ej: 524801"/></div>
         <div class="mod-step-desc" style="margin:10px 0 6px">📦 Cantidad de cajas en ese pallet</div>
         <div class="sbox"><span class="sico">🔢</span><input id="consol-pallet-cajas" type="number" min="1" inputmode="numeric" placeholder="Ej: 12"/></div>
       </div>
@@ -3662,7 +3662,7 @@ function nuevoProductoSave() {
 
     <div class="mod-card">
       <div class="mod-step-desc" style="margin-bottom:6px">📄 Nota / N° de traslado</div>
-      <div class="sbox"><span class="sico">📄</span><input id="cp-nota" type="text" inputmode="numeric" placeholder="Ej: 13870721"/></div>
+      <div class="sbox"><span class="sico">📄</span><input id="cp-nota" type="text" placeholder="Ej: 13870721"/></div>
     </div>
 
     <div class="mod-card">
@@ -3673,7 +3673,7 @@ function nuevoProductoSave() {
 
     <div class="mod-card">
       <div class="mod-step-desc" style="margin-bottom:6px">Código de barra producto</div>
-      <div class="sbox"><span class="sico">🟦</span><input id="cp-producto" type="text" inputmode="numeric" placeholder="Ej: 524801" oninput="cpBuscarProducto(this.value)"/></div>
+      <div class="sbox"><span class="sico">🟦</span><input id="cp-producto" type="text" placeholder="Ej: 524801" oninput="cpBuscarProducto(this.value)"/></div>
       <div id="cp-producto-preview" style="display:none"></div>
       <div class="mod-step-desc" style="margin:10px 0 6px">📦 Cantidad de cajas en este pallet</div>
       <div class="sbox"><span class="sico">🔢</span><input id="cp-cajas" type="number" min="1" inputmode="numeric" placeholder="Ej: 12" oninput="cpActualizarPreview()"/></div>
@@ -3720,7 +3720,7 @@ function nuevoProductoSave() {
 
     <div class="mod-card" id="ci-form-card" style="display:none">
       <div class="mod-step-desc" style="margin-bottom:6px">Código de barra / producto</div>
-      <div class="sbox"><span class="sico">🟦</span><input id="ci-producto" type="text" inputmode="numeric" placeholder="Ej: 524801" oninput="ciBuscarProducto(this.value)"/></div>
+      <div class="sbox"><span class="sico">🟦</span><input id="ci-producto" type="text" placeholder="Ej: 524801" oninput="ciBuscarProducto(this.value)"/></div>
       <div id="ci-producto-preview" style="display:none"></div>
       <div class="mod-step-desc" style="margin:10px 0 6px">🔢 Cantidad contada físicamente</div>
       <div class="sbox"><span class="sico">🧮</span><input id="ci-cantidad" type="number" min="0" inputmode="numeric" placeholder="Ej: 120" oninput="ciActualizarPreview()"/></div>
@@ -3790,9 +3790,9 @@ function nuevoProductoSave() {
       <summary style="cursor:pointer;font-weight:700">🔗 Productos enlazados (rótulo → código interno · bultos por pallet)</summary>
       <div style="background:#0d1117;border:1px dashed #30363d;border-radius:8px;padding:10px;margin-top:10px">
         <div style="font-size:12px;font-weight:700;margin-bottom:6px">➕ Agregar producto manualmente</div>
-        <input id="rec-man-largo" type="text" inputmode="numeric" placeholder="Escanea el código largo del rótulo (o los 10 dígitos del producto)" style="width:100%;box-sizing:border-box;background:#161b22;color:#fff;border:1px solid #30363d;border-radius:6px;padding:8px;margin-bottom:6px"/>
+        <input id="rec-man-largo" type="text" placeholder="Escanea el código largo del rótulo (o los 10 dígitos del producto)" style="width:100%;box-sizing:border-box;background:#161b22;color:#fff;border:1px solid #30363d;border-radius:6px;padding:8px;margin-bottom:6px"/>
         <div style="display:flex;gap:6px">
-          <input id="rec-man-int" type="text" inputmode="numeric" placeholder="Código interno (ej: 401391)" style="flex:2;min-width:0;background:#161b22;color:#fff;border:1px solid #30363d;border-radius:6px;padding:8px"/>
+          <input id="rec-man-int" type="text" placeholder="Código interno (ej: 401391)" style="flex:2;min-width:0;background:#161b22;color:#fff;border:1px solid #30363d;border-radius:6px;padding:8px"/>
           <input id="rec-man-b" type="number" min="1" inputmode="numeric" placeholder="Bultos" style="flex:1;min-width:0;background:#161b22;color:#fff;border:1px solid #30363d;border-radius:6px;padding:8px"/>
         </div>
         <div id="rec-man-msg" style="font-size:12px;min-height:16px;margin-top:6px"></div>
@@ -3811,7 +3811,7 @@ function nuevoProductoSave() {
         <div style="font-weight:800;margin-bottom:6px">🔗 Enlazar producto del rótulo</div>
         <div style="font-size:12px;color:#8b949e">Código del proveedor (rótulo): <b id="rec-enl-prod" style="color:#fff"></b><br>Se pide una sola vez; después el sistema lo reconoce solo.</div>
         <div class="mod-step-desc" style="margin:10px 0 6px">Código interno Dimerc</div>
-        <div class="sbox"><span class="sico">🟦</span><input id="rec-enl-cod" type="text" inputmode="numeric" placeholder="Ej: 401391" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();recEnlazar();}"/></div>
+        <div class="sbox"><span class="sico">🟦</span><input id="rec-enl-cod" type="text" placeholder="Ej: 401391" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();recEnlazar();}"/></div>
         <div class="mod-step-desc" style="margin:10px 0 6px">📦 Bultos por pallet de este producto</div>
         <div class="sbox"><span class="sico">📦</span><input id="rec-enl-bultos" type="number" min="1" inputmode="numeric" placeholder="Ej: 32 (carta) · 56 (oficio)" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();recEnlazar();}"/></div>
         <div id="rec-enl-msg" style="font-size:12px;margin-top:8px;min-height:16px;color:#f85149"></div>
@@ -8531,10 +8531,11 @@ function pkModal(titulo, texto, conInput, okTxt, cb) {
   const m = document.createElement('div'); m.id = 'pk-modal';
   m.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:99999;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:12px';
   m.innerHTML = '<div style="background:#161b22;border:1px solid #30363d;border-radius:10px;padding:14px;max-width:420px;width:100%;max-height:95%;overflow:auto"><div style="font-weight:700;margin-bottom:6px">' + recEsc(titulo) + '</div><div style="font-size:13px;color:#c9d1d9;white-space:pre-line;margin-bottom:10px">' + recEsc(texto) + '</div>'
-    + (conInput ? '<input id="pk-modal-in" type="text" inputmode="numeric" autocomplete="off" style="width:100%;box-sizing:border-box;margin-bottom:6px" placeholder="Código de la app">' : '') + '<div id="pk-modal-msg" style="font-size:12px;color:#f0883e;min-height:16px;margin-bottom:6px"></div>'
+    + (conInput ? '<input id="pk-modal-in" type="text" autocomplete="off" style="width:100%;box-sizing:border-box;margin-bottom:6px" placeholder="Código de barras o código de la app">' : '') + '<div id="pk-modal-msg" style="font-size:12px;color:#f0883e;min-height:16px;margin-bottom:6px"></div>'
     + '<div style="display:flex;gap:8px"><button type="button" id="pk-modal-no" class="jaula-btn" style="flex:1">Cancelar</button><button type="button" id="pk-modal-ok" class="mod-confirm-btn" style="flex:1">' + recEsc(okTxt) + '</button></div></div>';
   document.body.appendChild(m);
   const inp = document.getElementById('pk-modal-in'); if (inp) setTimeout(() => { try { inp.focus(); } catch(e) {} }, 100);
+  if (inp) inp.addEventListener('keydown', e => { if (e.keyCode === 13) { e.preventDefault(); document.getElementById('pk-modal-ok').click(); } });
   document.getElementById('pk-modal-no').onclick = () => m.remove();
   document.getElementById('pk-modal-ok').onclick = () => {
     const r = cb(inp ? inp.value.trim() : ''); if (typeof r === 'string' && r) { document.getElementById('pk-modal-msg').textContent = r; return; } m.remove();
@@ -8542,8 +8543,8 @@ function pkModal(titulo, texto, conInput, okTxt, cb) {
 }
 function pkVincular(id) {
   const r = PICKS[id]; if (!r) return;
-  pkModal('🔗 Vincular producto', 'El ERP lo llama "' + r.cod + '" (ubicación ' + r.ub + ').\nEscribe el código del producto en la app (6 dígitos). Se descontarán todos los picks con ese código.', true, 'Vincular', v => {
-    const p = DATA.find(d => d.cod === v); if (!p) return v ? 'Ese código no existe en la app.' : 'Escribe el código.';
+  pkModal('🔗 Vincular producto', 'El ERP lo llama "' + r.cod + '" (ubicación ' + r.ub + ').\nEscanea el código de barras del producto o escribe su código de la app (6 dígitos). Se descontarán todos los picks con ese código.', true, 'Vincular', v => {
+    const p = DATA.find(d => d.cod === v) || DATA.find(d => (d.barras || []).indexOf(v) >= 0); if (!p) return v ? 'Ese código no existe en la app (ni como código ni como código de barras).' : 'Escanea o escribe el código.';
     pkAliasSet(r.cod, p.cod); _pkRepro = false; setTimeout(pickReprocesar, 500); setTimeout(renderPicks, 900);
     try { _fbToast('🔗 ' + r.cod + ' → ' + p.cod + ' ' + p.desc.slice(0, 24)); } catch(e) {}
   });
@@ -11255,7 +11256,7 @@ body.locked #voz-fab,body.locked #voz-panel{display:none!important}
   <div id="voz-log"></div>
   <div id="voz-zonas"></div>
   <div id="voz-row">
-    <input id="voz-in" type="text" inputmode="numeric" placeholder="Escribe un código..." autocomplete="off"/>
+    <input id="voz-in" type="text" placeholder="Escribe un código..." autocomplete="off"/>
     <button id="voz-go" type="button">Buscar</button>
     <button id="voz-mic" type="button">🎙️ Hablar</button>
   </div>
