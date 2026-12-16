@@ -1681,6 +1681,17 @@ inp.addEventListener('input',e=>{
   clearTimeout(deb);deb=setTimeout(render,200);
 });
 
+// Escáner (teclado virtual rápido): al terminar una lectura el campo queda seleccionado, así el siguiente código REEMPLAZA al anterior en vez de sumarse
+(function(){
+  var ts=[],tm=null,ult=null;
+  document.addEventListener('input',function(e){
+    var el=e.target; if(!el||el.tagName!=='INPUT'||/^(password|checkbox|radio|date|time|number|file|range|color|month|week)$/i.test(el.type||'')) return;
+    var n=Date.now(); if(ts.length&&(n-ts[ts.length-1]>120||el!==ult)) ts=[]; ult=el; ts.push(n);
+    clearTimeout(tm); tm=setTimeout(function(){ if(ts.length>=6&&document.activeElement===el){ try{el.select();}catch(x){} } ts=[]; },350);
+  },true);
+  var s0=document.getElementById('search'); if(s0) s0.addEventListener('focus',function(){ try{s0.select();}catch(x){} });
+})();
+
 function clearAll(){
   inp.value='';q='';xb.style.display='none';
   ['fC','fD','fV','fM'].forEach(id=>document.getElementById(id).value='');
