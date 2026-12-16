@@ -8407,11 +8407,30 @@ function planFbRefresh() {
 let PICKS = {};
 let _pkTimer = null;
 function pkNorm(u) { return String(u || '').trim().toUpperCase(); }
+// El ERP muestra el código con una letra delante (U380149, Z438375) o con la "S" en lugar del primer 5 (S45298 = 545298): se traduce al código de la app.
+function pkResolverCod(c) {
+  c = String(c || '').trim().replace(/\s+/g, '');
+  let p = DATA.find(d => d.cod === c); if (p) return p;
+  const m = /^[A-Za-z]+(\d{4,7})$/.exec(c); if (!m) return null;
+  const n = m[1]; p = DATA.find(d => d.cod === n); if (p) return p;
+  if (n.length === 5) {
+    p = DATA.find(d => d.cod === '5' + n); if (p) return p;
+    const h = DATA.filter(d => d.cod.length === 6 && d.cod.slice(1) === n); if (h.length === 1) return h[0];
+  }
+  return DATA.find(d => (d.barras || []).indexOf(c) >= 0 || (d.barras || []).indexOf(n) >= 0) || null;
+}
+// La ubicación del ERP puede venir en otra capitalización: se usa la escrita en la app para ese producto
+function pkUbDe(prod, ub) {
+  const u = String(ub || '').replace(/\s+/g, '').toUpperCase(), l = ((prod && prod.ubic) || '').split(',').map(x => x.trim()).filter(Boolean);
+  for (let i = 0; i < l.length; i++) { if (l[i].toUpperCase() === u) return l[i]; }
+  return u;
+}
 function pickFbListen(db) {
   const k0 = new Date(getOfficialNow().getTime() - 45 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
   const q = db.ref('picks').orderByKey().startAt(k0);
   q.on('child_added', s => { const r = s.val(); if (!r) return; r.id = s.key; PICKS[s.key] = r; pickRefreshSoon(); if (!r.ap && !r.und) pickAplicar(db, s.key); });
   q.on('child_changed', s => { const r = s.val(); if (!r) return; r.id = s.key; PICKS[s.key] = r; pickRefreshSoon(); });
+  q.once('value', () => { setTimeout(pickReprocesar, 1500); });
 }
 function pickRefreshSoon() {
   clearTimeout(_pkTimer);
@@ -8432,21 +8451,27 @@ function pkMoverZona(cur, prod, ub, delta) {
   zones[ub] = nuevo;
   return { zones, antes: v, nuevo };
 }
-function pickAplicar(db, id) {
-  db.ref('picks/' + id + '/ap').transaction(cur => cur ? undefined : 1, (err, ok) => {
+function pickAplicar(db, id, reproc) {
+  db.ref('picks/' + id + '/ap').transaction(cur => reproc ? (cur === 'sin_prod' ? 1 : undefined) : (cur ? undefined : 1), (err, ok) => {
     if (err || !ok) return;
     const r = PICKS[id]; if (!r) return;
-    const prod = DATA.find(d => d.cod === String(r.cod));
+    const prod = pkResolverCod(r.cod), ub = pkUbDe(prod, r.ub);
     if (!r.cant || !prod) { db.ref('picks/' + id).update({ ap: r.cant ? 'sin_prod' : 'sin_cant', apl: 0 }); return; }
     let res = null;
-    db.ref('estado_stock/' + r.cod).transaction(cur => {
-      res = pkMoverZona(cur, prod, r.ub, -Math.abs(parseFloat(r.cant) || 0));
+    db.ref('estado_stock/' + prod.cod).transaction(cur => {
+      res = pkMoverZona(cur, prod, ub, -Math.abs(parseFloat(r.cant) || 0));
       return { zones: res.zones, ts: getOfficialNow().toISOString(), user: 'PICK ' + (r.user || '') };
     }, (e2, ok2) => {
-      if (e2 || !ok2 || !res) { db.ref('picks/' + id + '/ap').set(null); return; }   // no se alcanzó a descontar: otro equipo lo reintenta
-      db.ref('picks/' + id).update({ apl: res.antes - res.nuevo, stk: Object.keys(res.zones).reduce((a, k) => a + (parseInt(res.zones[k]) || 0), 0) });
+      if (e2 || !ok2 || !res) { db.ref('picks/' + id + '/ap').set(reproc ? 'sin_prod' : null); return; }   // no se alcanzó a descontar: otro equipo lo reintenta
+      db.ref('picks/' + id).update({ rc: prod.cod, ru: ub, apl: res.antes - res.nuevo, stk: Object.keys(res.zones).reduce((a, k) => a + (parseInt(res.zones[k]) || 0), 0) });
     }, false);
   }, false);
+}
+// Picks que quedaron como "producto no está en la app" por el código con letra: se reintentan una vez al cargar
+let _pkRepro = false;
+function pickReprocesar() {
+  if (_pkRepro || !window._db) return; _pkRepro = true;
+  Object.keys(PICKS).forEach(id => { const r = PICKS[id]; if (r && r.ap === 'sin_prod' && !r.und && pkResolverCod(r.cod)) pickAplicar(window._db, id, true); });
 }
 function pickDeshacer(id) {
   const r = PICKS[id], db = window._db; if (!r || !db) return;
@@ -8456,9 +8481,9 @@ function pickDeshacer(id) {
     if (err || !ok) return;
     db.ref('picks/' + id).update({ undUser: recUser(), undTs: getOfficialNow().toISOString() });
     if (!(r.apl > 0)) return;
-    const prod = DATA.find(d => d.cod === String(r.cod));
-    db.ref('estado_stock/' + r.cod).transaction(cur => {
-      const x = pkMoverZona(cur, prod, r.ub, +r.apl);
+    const prod = pkResolverCod(r.rc || r.cod), ub = r.ru || pkUbDe(prod, r.ub), cod = r.rc || (prod && prod.cod) || r.cod;
+    db.ref('estado_stock/' + cod).transaction(cur => {
+      const x = pkMoverZona(cur, prod, ub, +r.apl);
       return { zones: x.zones, ts: getOfficialNow().toISOString(), user: 'DESHACER PICK ' + recUser() };
     }, null, false);
   }, false);
@@ -8482,7 +8507,7 @@ function pkStats(lista) {
     const z = String(r.zona || '').toUpperCase(); o.zonas[z] = (o.zonas[z] || 0) + 1;
     const rz = planZonaDe(r.dia, u); if (rz) { o.conZona++; if (rz !== z) o.fuera++; }
     o.ts.push(new Date(r.ts).getTime());
-    const pr = o.prods[r.cod] || (o.prods[r.cod] = 0); o.prods[r.cod] = pr + (parseFloat(r.cant) || 0);
+    const rc = (pkResolverCod(r.rc || r.cod) || {}).cod || r.cod; o.prods[rc] = (o.prods[rc] || 0) + (parseFloat(r.cant) || 0);
   });
   Object.keys(por).forEach(u => {
     const o = por[u]; o.ts.sort((x, y) => x - y); let act = 0;
@@ -8502,7 +8527,7 @@ function renderPicks() {
   h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">👥 Por persona</div>';
   st.forEach(o => {
     const zs = Object.keys(o.zonas).sort().map(z => recEsc(planNomZona(z)) + ' ' + o.zonas[z]).join(' · ');
-    const top = Object.keys(o.prods).sort((a, b) => o.prods[b] - o.prods[a]).slice(0, 3).map(c => { const p = DATA.find(d => d.cod === c); return recEsc(c) + (p ? ' ' + recEsc(p.desc.slice(0, 22)) : '') + ' (' + o.prods[c] + ')'; }).join('<br>');
+    const top = Object.keys(o.prods).sort((a, b) => o.prods[b] - o.prods[a]).slice(0, 3).map(c => { const p = pkResolverCod(c); return recEsc(c) + (p ? ' ' + recEsc(p.desc.slice(0, 22)) : '') + ' (' + o.prods[c] + ')'; }).join('<br>');
     h += '<div style="margin-top:12px;padding-top:10px;border-top:1px solid #21262d"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + recEsc(o.u) + '</b><span style="color:#8b949e">' + o.lineas + ' picks · ' + o.uni.toLocaleString('es-CL') + ' un</span></div>'
       + '<div style="height:8px;background:#161b22;border-radius:4px;margin:6px 0"><div style="height:8px;width:' + Math.round(o.lineas / max * 100) + '%;background:#238636;border-radius:4px"></div></div>'
       + '<div style="font-size:12px;color:#8b949e">⏱ ' + (o.horas ? o.horas.toFixed(1) + ' h activo' : '—') + (o.porHora ? ' · ' + o.porHora + ' picks/hora' : '') + ' · 📦 ' + o.bultos + ' bultos · zonas: ' + (zs || '—')
@@ -8512,7 +8537,7 @@ function renderPicks() {
   h += '</div>';
   h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">🧾 Últimos picks</div><div style="max-height:420px;overflow:auto;margin-top:6px">';
   lista.slice().reverse().slice(0, 60).forEach(r => {
-    const p = DATA.find(d => d.cod === String(r.cod)), est = r.und ? '↩ deshecho' : (r.ap === 'sin_prod' ? '⚠️ producto no está en la app' : (r.ap === 'sin_cant' || !r.cant ? '⚠️ sin cantidad' : (r.ap ? '−' + (r.apl != null ? r.apl : r.cant) + ' un · stock ' + (r.stk != null ? r.stk : '') : '⏳ pendiente')));
+    const p = pkResolverCod(r.rc || r.cod), est = r.und ? '↩ deshecho' : (r.ap === 'sin_prod' ? '⚠️ producto no está en la app' : (r.ap === 'sin_cant' || !r.cant ? '⚠️ sin cantidad' : (r.ap ? '−' + (r.apl != null ? r.apl : r.cant) + ' un · stock ' + (r.stk != null ? r.stk : '') : '⏳ pendiente')));
     h += '<div style="padding:7px 0;border-bottom:1px solid #21262d;font-size:12px;' + (r.und ? 'opacity:.5' : '') + '"><div style="display:flex;justify-content:space-between;gap:6px"><span>' + recHora(r.ts) + ' · <b>' + recEsc(pkNorm(r.user) || 'SIN IDENTIFICAR') + '</b></span><span style="color:#8b949e">' + recEsc(est) + '</span></div>'
       + '<div>' + recEsc(r.cod) + ' ' + recEsc(p ? p.desc.slice(0, 34) : '') + '</div><div style="color:#8b949e">' + recEsc(r.ub) + ' · ' + (r.cant || '?') + ' un' + (r.bulto ? ' · bulto terminado' : '') + (r.und ? '' : ' <a href="#" onclick="pickDeshacer(\'' + recEsc(r.id) + '\');return false" style="color:#f0883e;margin-left:8px">↩ deshacer</a>') + '</div></div>';
   });
@@ -8520,7 +8545,7 @@ function renderPicks() {
 }
 function exportarPicks() {
   const l = pkLista(); if (!l.length) { alert('No hay picks en este período.'); return; }
-  const rows = l.map(r => { const p = DATA.find(d => d.cod === String(r.cod)); return { Fecha: r.dia, Hora: recHora(r.ts), Usuario: pkNorm(r.user), Código: r.cod, Descripción: p ? p.desc : '', Ubicación: r.ub, Zona: r.zona, Cantidad: r.cant, 'Bulto terminado': r.bulto ? 'Sí' : '', Estado: r.und ? 'Deshecho' : (r.ap ? 'Descontado' : 'Pendiente'), 'Descontado': r.apl != null ? r.apl : '' }; });
+  const rows = l.map(r => { const p = pkResolverCod(r.rc || r.cod); return { Fecha: r.dia, Hora: recHora(r.ts), Usuario: pkNorm(r.user), Código: r.cod, Descripción: p ? p.desc : '', Ubicación: r.ub, Zona: r.zona, Cantidad: r.cant, 'Bulto terminado': r.bulto ? 'Sí' : '', Estado: r.und ? 'Deshecho' : (r.ap ? 'Descontado' : 'Pendiente'), 'Descontado': r.apl != null ? r.apl : '' }; });
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Picks');
   XLSX.writeFile(wb, 'Picking(' + pkRango()[0] + '_a_' + pkRango()[1] + ').xlsx');
 }
