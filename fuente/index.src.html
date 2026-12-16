@@ -11799,7 +11799,7 @@ body.locked #voz-fab,body.locked #voz-panel{display:none!important}
 <script>
 /* Rotación de pantalla (Zebra): la app sigue la orientación del equipo. Al girar, Chromium viejo puede conservar el ancho anterior o hacer zoom; se reajusta el viewport y se recalcula el diseño. */
 (function () {
-  var t = null, ult = '';
+  var t = null, ult = '', primera = true;
   function ajustar() {
     var m = document.querySelector('meta[name=viewport]'); if (!m) return;
     m.setAttribute('content', 'width=device-width, initial-scale=1.0, user-scalable=no');
@@ -11811,7 +11811,8 @@ body.locked #voz-fab,body.locked #voz-panel{display:none!important}
   function cambio() {
     var o = (window.innerWidth > window.innerHeight ? 'L' : 'P'); if (o === ult) return; ult = o;
     document.documentElement.setAttribute('data-orient', o === 'L' ? 'horizontal' : 'vertical');
-    clearTimeout(t); t = setTimeout(ajustar, 250);
+    if (!primera) { clearTimeout(t); t = setTimeout(ajustar, 250); }
+    primera = false;
   }
   window.addEventListener('orientationchange', function () { ult = ''; setTimeout(cambio, 150); });
   window.addEventListener('resize', cambio);
