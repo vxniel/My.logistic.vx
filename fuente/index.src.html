@@ -8408,9 +8408,26 @@ let PICKS = {};
 let _pkTimer = null;
 function pkNorm(u) { return String(u || '').trim().toUpperCase(); }
 // El ERP muestra el código con una letra delante (U380149, Z438375) o con la "S" en lugar del primer 5 (S45298 = 545298): se traduce al código de la app.
-function pkResolverCod(c) {
+let PK_ALIAS = {};
+try { PK_ALIAS = JSON.parse(localStorage.getItem('dimerc_pk_alias') || '{}'); } catch(e) {}
+function pkAliasKey(c) { return String(c || '').replace(/[^A-Za-z0-9]/g, ''); }
+function pkAliasSet(erp, cod) {
+  const k = pkAliasKey(erp); if (!k || PK_ALIAS[k] === cod) return;
+  PK_ALIAS[k] = cod; try { localStorage.setItem('dimerc_pk_alias', JSON.stringify(PK_ALIAS)); } catch(e) {}
+  try { if (window._db) window._db.ref('alias_cod/' + k).set(cod); } catch(e) {}
+}
+// ub: si el código no se reconoce (p. ej. código de proveedor "P128612"), se busca el único producto de la app que tenga esa ubicación
+function pkResolverCod(c, ub) {
   c = String(c || '').trim().replace(/\s+/g, '');
   let p = DATA.find(d => d.cod === c); if (p) return p;
+  const al = PK_ALIAS[pkAliasKey(c)]; if (al) { p = DATA.find(d => d.cod === al); if (p) return p; }
+  p = pkResolverBase(c); if (p || !ub) return p;
+  const u = String(ub).replace(/\s+/g, '').toUpperCase();
+  const h = DATA.filter(d => (d.ubic || '').split(',').some(x => x.trim().toUpperCase() === u));
+  return h.length === 1 ? h[0] : null;
+}
+function pkResolverBase(c) {
+  let p;
   const m = /^[A-Za-z]+(\d{4,7})$/.exec(c); if (!m) return null;
   const n = m[1]; p = DATA.find(d => d.cod === n); if (p) return p;
   if (n.length === 5) {
@@ -8430,6 +8447,11 @@ function pickFbListen(db) {
   const q = db.ref('picks').orderByKey().startAt(k0);
   q.on('child_added', s => { const r = s.val(); if (!r) return; r.id = s.key; PICKS[s.key] = r; pickRefreshSoon(); if (!r.ap && !r.und) pickAplicar(db, s.key); });
   q.on('child_changed', s => { const r = s.val(); if (!r) return; r.id = s.key; PICKS[s.key] = r; pickRefreshSoon(); });
+  db.ref('alias_cod').on('value', sn => {
+    const v = sn.val() || {}; let ch = false;
+    Object.keys(v).forEach(k => { if (PK_ALIAS[k] !== v[k]) { PK_ALIAS[k] = v[k]; ch = true; } });
+    if (ch) { try { localStorage.setItem('dimerc_pk_alias', JSON.stringify(PK_ALIAS)); } catch(e) {} _pkRepro = false; setTimeout(pickReprocesar, 800); pickRefreshSoon(); }
+  });
   q.once('value', () => { setTimeout(pickReprocesar, 1500); });
 }
 function pickRefreshSoon() {
@@ -8455,7 +8477,8 @@ function pickAplicar(db, id, reproc) {
   db.ref('picks/' + id + '/ap').transaction(cur => reproc ? (cur === 'sin_prod' ? 1 : undefined) : (cur ? undefined : 1), (err, ok) => {
     if (err || !ok) return;
     const r = PICKS[id]; if (!r) return;
-    const prod = pkResolverCod(r.cod), ub = pkUbDe(prod, r.ub);
+    const sin = pkResolverCod(r.cod), prod = sin || pkResolverCod(r.cod, r.ub), ub = pkUbDe(prod, r.ub);
+    if (prod && !sin) pkAliasSet(r.cod, prod.cod);
     if (!r.cant || !prod) { db.ref('picks/' + id).update({ ap: r.cant ? 'sin_prod' : 'sin_cant', apl: 0 }); return; }
     let res = null;
     db.ref('estado_stock/' + prod.cod).transaction(cur => {
@@ -8471,7 +8494,7 @@ function pickAplicar(db, id, reproc) {
 let _pkRepro = false;
 function pickReprocesar() {
   if (_pkRepro || !window._db) return; _pkRepro = true;
-  Object.keys(PICKS).forEach(id => { const r = PICKS[id]; if (r && r.ap === 'sin_prod' && !r.und && pkResolverCod(r.cod)) pickAplicar(window._db, id, true); });
+  Object.keys(PICKS).forEach(id => { const r = PICKS[id]; if (r && r.ap === 'sin_prod' && !r.und && pkResolverCod(r.cod, r.ub)) pickAplicar(window._db, id, true); });
 }
 function pickDeshacer(id) {
   const r = PICKS[id], db = window._db; if (!r || !db) return;
@@ -8481,12 +8504,20 @@ function pickDeshacer(id) {
     if (err || !ok) return;
     db.ref('picks/' + id).update({ undUser: recUser(), undTs: getOfficialNow().toISOString() });
     if (!(r.apl > 0)) return;
-    const prod = pkResolverCod(r.rc || r.cod), ub = r.ru || pkUbDe(prod, r.ub), cod = r.rc || (prod && prod.cod) || r.cod;
+    const prod = pkResolverCod(r.rc || r.cod, r.ub), ub = r.ru || pkUbDe(prod, r.ub), cod = r.rc || (prod && prod.cod) || r.cod;
     db.ref('estado_stock/' + cod).transaction(cur => {
       const x = pkMoverZona(cur, prod, ub, +r.apl);
       return { zones: x.zones, ts: getOfficialNow().toISOString(), user: 'DESHACER PICK ' + recUser() };
     }, null, false);
   }, false);
+}
+function pkVincular(id) {
+  const r = PICKS[id], db = window._db; if (!r || !db) return;
+  const v = prompt('Código de la app para el producto "' + r.cod + '" (ubicación ' + r.ub + '):', '');
+  if (!v) return; const cod = v.trim(), p = DATA.find(d => d.cod === cod);
+  if (!p) { alert('Ese código no existe en la app.'); return; }
+  if (!confirm('Vincular ' + r.cod + ' con ' + p.cod + ' ' + p.desc + '?\nLos picks con ese código se descontarán de este producto.')) return;
+  pkAliasSet(r.cod, p.cod); _pkRepro = false; setTimeout(pickReprocesar, 500);
 }
 function pkRango() {
   const v = (document.getElementById('pk-rango') || {}).value || 'hoy', hoy = getOfficialNow().toISOString().slice(0, 10), d = n => new Date(getOfficialNow().getTime() - n * 864e5).toISOString().slice(0, 10);
@@ -8507,7 +8538,7 @@ function pkStats(lista) {
     const z = String(r.zona || '').toUpperCase(); o.zonas[z] = (o.zonas[z] || 0) + 1;
     const rz = planZonaDe(r.dia, u); if (rz) { o.conZona++; if (rz !== z) o.fuera++; }
     o.ts.push(new Date(r.ts).getTime());
-    const rc = (pkResolverCod(r.rc || r.cod) || {}).cod || r.cod; o.prods[rc] = (o.prods[rc] || 0) + (parseFloat(r.cant) || 0);
+    const rc = (pkResolverCod(r.rc || r.cod, r.ub) || {}).cod || r.cod; o.prods[rc] = (o.prods[rc] || 0) + (parseFloat(r.cant) || 0);
   });
   Object.keys(por).forEach(u => {
     const o = por[u]; o.ts.sort((x, y) => x - y); let act = 0;
@@ -8537,15 +8568,15 @@ function renderPicks() {
   h += '</div>';
   h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">🧾 Últimos picks</div><div style="max-height:420px;overflow:auto;margin-top:6px">';
   lista.slice().reverse().slice(0, 60).forEach(r => {
-    const p = pkResolverCod(r.rc || r.cod), est = r.und ? '↩ deshecho' : (r.ap === 'sin_prod' ? '⚠️ producto no está en la app' : (r.ap === 'sin_cant' || !r.cant ? '⚠️ sin cantidad' : (r.ap ? '−' + (r.apl != null ? r.apl : r.cant) + ' un · stock ' + (r.stk != null ? r.stk : '') : '⏳ pendiente')));
-    h += '<div style="padding:7px 0;border-bottom:1px solid #21262d;font-size:12px;' + (r.und ? 'opacity:.5' : '') + '"><div style="display:flex;justify-content:space-between;gap:6px"><span>' + recHora(r.ts) + ' · <b>' + recEsc(pkNorm(r.user) || 'SIN IDENTIFICAR') + '</b></span><span style="color:#8b949e">' + recEsc(est) + '</span></div>'
+    const p = pkResolverCod(r.rc || r.cod, r.ub), est = r.und ? '↩ deshecho' : (r.ap === 'sin_prod' ? '⚠️ producto no está en la app <a href="#" onclick="pkVincular(\'' + recEsc(r.id) + '\');return false" style="color:#58a6ff">🔗 vincular</a>' : (r.ap === 'sin_cant' || !r.cant ? '⚠️ sin cantidad' : (r.ap ? '−' + (r.apl != null ? r.apl : r.cant) + ' un · stock ' + (r.stk != null ? r.stk : '') : '⏳ pendiente')));
+    h += '<div style="padding:7px 0;border-bottom:1px solid #21262d;font-size:12px;' + (r.und ? 'opacity:.5' : '') + '"><div style="display:flex;justify-content:space-between;gap:6px"><span>' + recHora(r.ts) + ' · <b>' + recEsc(pkNorm(r.user) || 'SIN IDENTIFICAR') + '</b></span><span style="color:#8b949e">' + est + '</span></div>'
       + '<div>' + recEsc(r.cod) + ' ' + recEsc(p ? p.desc.slice(0, 34) : '') + '</div><div style="color:#8b949e">' + recEsc(r.ub) + ' · ' + (r.cant || '?') + ' un' + (r.bulto ? ' · bulto terminado' : '') + (r.und ? '' : ' <a href="#" onclick="pickDeshacer(\'' + recEsc(r.id) + '\');return false" style="color:#f0883e;margin-left:8px">↩ deshacer</a>') + '</div></div>';
   });
   dash.innerHTML = h + '</div></div>';
 }
 function exportarPicks() {
   const l = pkLista(); if (!l.length) { alert('No hay picks en este período.'); return; }
-  const rows = l.map(r => { const p = pkResolverCod(r.rc || r.cod); return { Fecha: r.dia, Hora: recHora(r.ts), Usuario: pkNorm(r.user), Código: r.cod, Descripción: p ? p.desc : '', Ubicación: r.ub, Zona: r.zona, Cantidad: r.cant, 'Bulto terminado': r.bulto ? 'Sí' : '', Estado: r.und ? 'Deshecho' : (r.ap ? 'Descontado' : 'Pendiente'), 'Descontado': r.apl != null ? r.apl : '' }; });
+  const rows = l.map(r => { const p = pkResolverCod(r.rc || r.cod, r.ub); return { Fecha: r.dia, Hora: recHora(r.ts), Usuario: pkNorm(r.user), Código: r.cod, Descripción: p ? p.desc : '', Ubicación: r.ub, Zona: r.zona, Cantidad: r.cant, 'Bulto terminado': r.bulto ? 'Sí' : '', Estado: r.und ? 'Deshecho' : (r.ap ? 'Descontado' : 'Pendiente'), 'Descontado': r.apl != null ? r.apl : '' }; });
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Picks');
   XLSX.writeFile(wb, 'Picking(' + pkRango()[0] + '_a_' + pkRango()[1] + ').xlsx');
 }
