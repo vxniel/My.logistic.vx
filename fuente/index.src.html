@@ -1708,18 +1708,22 @@ function hl(t,q){
 // [removido: función de escáner sin uso — stopScanner]
 // [removido: función de escáner sin uso — startDecoding]
 
+// Cada elemento devuelto "hereda" del producto de DATA (Object.create): siempre muestra los valores actuales sin copiar 4.400 objetos en cada llamada.
+// La lista se reutiliza mientras DATA mantenga los mismos objetos y largos de ubicación; si cambia algo estructural se reconstruye.
+let _gdCache = null;
 function getDedupedData() {
-  // Nota: se recalcula siempre (no se cachea) porque DATA se modifica en vivo en
-  // muchos lugares (stock, ubicación, vencimiento) sin cambiar su longitud, y una
-  // caché basada solo en DATA.length quedaba desactualizada tras esos cambios.
+  const n = DATA.length; let sig = n;
+  for (let i = 0; i < n; i++) sig = (sig * 31 + ((DATA[i].ubic || '').length * (i % 7 + 1))) | 0;
+  const c = _gdCache;
+  if (c && c.sig === sig && c.src.length === n) { let ok = true; for (let i = 0; i < n; i++) { if (c.src[i] !== DATA[i]) { ok = false; break; } } if (ok) return c.out; }
   const byCod = {};
-  DATA.forEach((d,i)=>{
-    const existing = byCod[d.cod];
-    if (!existing || (d.ubic||'').length > (existing.ubic||'').length) {
-      byCod[d.cod] = {...d, _i:i};
-    }
+  DATA.forEach((d, i) => {
+    const e = byCod[d.cod];
+    if (e === undefined || (d.ubic || '').length > (DATA[e].ubic || '').length) byCod[d.cod] = i;
   });
-  return Object.values(byCod);
+  const out = Object.keys(byCod).map(k => { const i = byCod[k], o = Object.create(DATA[i]); o._i = i; return o; });
+  _gdCache = { sig: sig, src: DATA.slice(), out: out };
+  return out;
 }
 
 function render(){
@@ -1761,7 +1765,7 @@ function render(){
   const total=res.length,limited=total>80;
   if(limited)res=res.slice(0,80);
   document.getElementById('notice').style.display=limited?'block':'none';
-  document.getElementById('stats').innerHTML=`<span class="dot"></span> <b>${total}</b> producto${total!==1?'s':''} encontrado${total!==1?'s':''} de <b>${Math.max(TOTAL, new Set(DATA.map(x => x.cod)).size).toLocaleString('es-CL')}</b>`;
+  document.getElementById('stats').innerHTML=`<span class="dot"></span> <b>${total}</b> producto${total!==1?'s':''} encontrado${total!==1?'s':''} de <b>${Math.max(TOTAL, dedupedData.length).toLocaleString('es-CL')}</b>`;
 
   const el=document.getElementById('results');
   if(!total){
@@ -11599,13 +11603,13 @@ body.locked #voz-fab,body.locked #voz-panel{display:none!important}
     return spec.split(/\s+/).filter(Boolean);
   }
   function limpiar(h) { h.style.marginLeft = h.style.marginRight = h.style.marginTop = h.style.marginBottom = ''; if (h.__cg) { h.style.width = h.style.flex = h.style.boxSizing = h.style.minWidth = ''; h.__cg = 0; } }
-  function aplicar(el, d) {
+  function aplicar(el, d, pre) {
     if (FORZAR) { try { el.style.gap = '0px'; } catch (e) {} }   // solo en pruebas: anula el gap nativo para verificar el parche
     if (el.__gd) d = el.__gd; else if (/grid/.test((d.display || '').toLowerCase())) el.__gd = d;
     var cs, disp = (d.display || '').toLowerCase(), g = gaps(d), hijos = [], i, h, n, cols, esGrid = /grid/.test(disp);
     for (i = 0; i < el.children.length; i++) { h = el.children[i]; if (h.__cgh) { /* ya procesado en esta pasada */ } hijos.push(h); }
     if (!hijos.length) return;
-    cs = getComputedStyle(el);
+    cs = pre || getComputedStyle(el);
     if (esGrid) {
       cols = columnas(d['grid-template-columns']);
       el.style.display = 'flex'; el.style.flexWrap = 'wrap';
@@ -11652,7 +11656,7 @@ body.locked #voz-fab,body.locked #voz-panel{display:none!important}
     ocupado = true;
     try {
       if (!reglas) leerReglas();
-      var i, j, els, e, k, R = raices && raices.length ? raices : [document];
+      var i, j, els, e, k, R = raices && raices.length ? raices : [document], cola = [];
       for (i = 0; i < reglas.length; i++) {
         var sels = reglas[i].sel.split(',');
         for (j = 0; j < sels.length; j++) {
@@ -11660,9 +11664,9 @@ body.locked #voz-fab,body.locked #voz-panel{display:none!important}
           var sq = sels[j].trim().replace(/^.*\}\s*/, ''); els = [];
           try { for (k = 0; k < R.length; k++) els = els.concat(buscar(R[k], sq)); } catch (x) { continue; }
           for (e = 0; e < els.length; e++) {
-            var dd = reglas[i].d; if (!/(flex|grid)/.test(dd.display || '') && !/(flex|grid)/.test(getComputedStyle(els[e]).display)) continue;
-            if (!dd.display) { dd = {}; for (var kk in reglas[i].d) dd[kk] = reglas[i].d[kk]; dd.display = getComputedStyle(els[e]).display; }
-            aplicar(els[e], dd);
+            var dd = reglas[i].d, c0 = getComputedStyle(els[e]); if (!/(flex|grid)/.test(dd.display || '') && !/(flex|grid)/.test(c0.display)) continue;
+            if (!dd.display) { dd = {}; for (var kk in reglas[i].d) dd[kk] = reglas[i].d[kk]; dd.display = c0.display; }
+            cola.push([els[e], dd, { flexDirection: c0.flexDirection, flexWrap: c0.flexWrap }]);
           }
         }
       }
@@ -11670,9 +11674,11 @@ body.locked #voz-fab,body.locked #voz-panel{display:none!important}
       for (e = 0; e < els.length; e++) {
         var d2 = decls(els[e].getAttribute('style') || ''); if (!(d2.gap || d2['grid-gap'] || /grid/.test(d2.display || ''))) continue;
         if (/grid/.test(d2.display || '') && els[e].__cgDone) { /* mantiene display flex ya aplicado */ }
-        if (!d2.display) d2.display = getComputedStyle(els[e]).display;
-        aplicar(els[e], d2);
+        var c1 = getComputedStyle(els[e]); if (!d2.display) d2.display = c1.display;
+        cola.push([els[e], d2, { flexDirection: c1.flexDirection, flexWrap: c1.flexWrap }]);
       }
+      // todas las lecturas de estilo ya se hicieron; ahora solo escrituras (evita recalcular el layout en cada elemento)
+      for (e = 0; e < cola.length; e++) aplicar(cola[e][0], cola[e][1], cola[e][2]);
     } catch (x) {}
     ocupado = false; ultimo = Date.now();
   }
