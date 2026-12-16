@@ -8,7 +8,7 @@
 <meta charset="UTF-8">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231B3FA0'/><text y='.9em' font-size='80' x='10'>🏭</text></svg>">
 <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231B3FA0'/><text y='.9em' font-size='80' x='10'>🏭</text></svg>">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <title>Buscador Bodega DCCP</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -11561,6 +11561,26 @@ body.locked #voz-fab,body.locked #voz-panel{display:none!important}
 </script>
 
 <script>
+/* Rotación de pantalla (Zebra): la app sigue la orientación del equipo. Al girar, Chromium viejo puede conservar el ancho anterior o hacer zoom; se reajusta el viewport y se recalcula el diseño. */
+(function () {
+  var t = null, ult = '';
+  function ajustar() {
+    var m = document.querySelector('meta[name=viewport]'); if (!m) return;
+    m.setAttribute('content', 'width=device-width, initial-scale=1.0, user-scalable=no');
+    document.documentElement.style.width = ''; 
+    try { window.scrollTo(window.pageXOffset, window.pageYOffset); } catch (e) {}
+    try { if (window.__compat52) window.__compat52.pasada(); } catch (e) {}
+    try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+  }
+  function cambio() {
+    var o = (window.innerWidth > window.innerHeight ? 'L' : 'P'); if (o === ult) return; ult = o;
+    document.documentElement.setAttribute('data-orient', o === 'L' ? 'horizontal' : 'vertical');
+    clearTimeout(t); t = setTimeout(ajustar, 250);
+  }
+  window.addEventListener('orientationchange', function () { ult = ''; setTimeout(cambio, 150); });
+  window.addEventListener('resize', cambio);
+  cambio();
+})();
 /* Compatibilidad Chromium 52 (Zebra WT6000): sin CSS Grid ni "gap" en flex. Reemplaza ambos con flex + márgenes. */
 (function () {
   var FORZAR = /[?&]compat=1/.test(location.search);
