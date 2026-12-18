@@ -8467,6 +8467,37 @@ function pkUbDe(prod, ub) {
   for (let i = 0; i < l.length; i++) { if (l[i].toUpperCase() === u) return l[i]; }
   return u;
 }
+/* Acumulado histórico por producto (nodo picks_total/<cod>): se suma al aplicar un pick y se resta al deshacerlo. Así "Total" no depende de los 35 días cargados. */
+let PK_TOTAL = {}, PK_META = null;
+function pkTotalSuma(db, r, cod, sign) {
+  const dia = String(r.dia || '').replace(/-/g, ''), cant = parseFloat(r.cant) || 0, dd = r.dia || '';
+  db.ref('picks_total/' + cod).transaction(cur => {
+    const o = cur || { u: 0, n: 0, dias: {} }; o.dias = o.dias || {};
+    o.u = (o.u || 0) + sign * cant; o.n = (o.n || 0) + sign;
+    if (dia) { const v = (o.dias[dia] || 0) + sign; if (v > 0) o.dias[dia] = v; else delete o.dias[dia]; }
+    if (sign > 0) { if (!o.p || dd < o.p) o.p = dd; if (!o.l || dd > o.l) o.l = dd; }
+    if (o.n <= 0) return null;
+    return o;
+  }, null, false);
+}
+function pkYaContado(r) { return !!(r && (r.ct || (PK_META && r.id <= PK_META.hasta && r.ap === 1))); }
+function pkRespaldoTotal(db) {
+  // Una sola vez: los picks ya aplicados que hay cargados pasan al acumulado (el que gana la transacción lo escribe)
+  const ids = Object.keys(PICKS); if (!ids.length) return;
+  const hasta = ids.reduce((m, k) => (k > m ? k : m), '');
+  db.ref('picks_total_meta').transaction(cur => cur ? undefined : { ts: getOfficialNow().toISOString(), hasta }, (err, ok) => {
+    if (err || !ok) return;
+    const agg = {};
+    ids.forEach(k => {
+      const r = PICKS[k]; if (!r || r.und || r.ap !== 1 || r.ct) return;
+      const prod = pkResolverCod(r.rc || r.cod, r.ub); if (!prod) return;
+      const o = agg[prod.cod] || (agg[prod.cod] = { u: 0, n: 0, dias: {}, p: '', l: '' }), d = String(r.dia || '').replace(/-/g, '');
+      o.u += parseFloat(r.cant) || 0; o.n++; if (d) o.dias[d] = (o.dias[d] || 0) + 1;
+      if (!o.p || r.dia < o.p) o.p = r.dia; if (!o.l || r.dia > o.l) o.l = r.dia;
+    });
+    db.ref('picks_total').update(agg);
+  }, false);
+}
 function pickFbListen(db) {
   const k0 = new Date(getOfficialNow().getTime() - 35 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
   const q = db.ref('picks').orderByKey().startAt(k0);
@@ -8478,7 +8509,11 @@ function pickFbListen(db) {
     if (ch) Object.keys(_pkMemo).forEach(x => delete _pkMemo[x]);
     if (ch) { try { localStorage.setItem('dimerc_pk_alias', JSON.stringify(PK_ALIAS)); } catch(e) {} _pkRepro = false; setTimeout(pickReprocesar, 800); pickRefreshSoon(); }
   });
-  q.once('value', () => { setTimeout(pickReprocesar, 1500); });
+  const tAp = s => { PK_TOTAL[s.key] = s.val(); pickRefreshSoon(); };
+  db.ref('picks_total').on('child_added', tAp); db.ref('picks_total').on('child_changed', tAp);
+  db.ref('picks_total').on('child_removed', s => { delete PK_TOTAL[s.key]; pickRefreshSoon(); });
+  db.ref('picks_total_meta').on('value', s => { PK_META = s.val(); });
+  q.once('value', () => { setTimeout(pickReprocesar, 1500); setTimeout(() => pkRespaldoTotal(db), 4000); });
 }
 function pickRefreshSoon() {
   clearTimeout(_pkTimer);
@@ -8505,6 +8540,7 @@ function pickAplicar(db, id, reproc) {
     const r = PICKS[id]; if (!r) return;
     const sin = pkResolverCod(r.cod), prod = sin || pkResolverCod(r.cod, r.ub), ub = pkUbDe(prod, r.ub);
     if (prod && !sin) pkAliasSet(r.cod, prod.cod);
+    if (prod && !r.ct) { pkTotalSuma(db, r, prod.cod, +1); db.ref('picks/' + id + '/ct').set(1); r.ct = 1; }
     if (!r.cant || !prod) { db.ref('picks/' + id).update({ ap: r.cant ? 'sin_prod' : 'sin_cant', apl: 0 }); return; }
     let res = null;
     db.ref('estado_stock/' + prod.cod).transaction(cur => {
@@ -8532,6 +8568,7 @@ function pickDeshacerOk(id) {
   db.ref('picks/' + id + '/und').transaction(cur => cur ? undefined : 1, (err, ok) => {
     if (err || !ok) return;
     db.ref('picks/' + id).update({ undUser: recUser(), undTs: getOfficialNow().toISOString() });
+    try { const pr0 = pkResolverCod(r.rc || r.cod, r.ub); if (pr0 && pkYaContado(r)) pkTotalSuma(db, r, r.rc || pr0.cod, -1); } catch(e) {}
     if (!(r.apl > 0)) return;
     const prod = pkResolverCod(r.rc || r.cod, r.ub), ub = r.ru || pkUbDe(prod, r.ub), cod = r.rc || (prod && prod.cod) || r.cod;
     db.ref('estado_stock/' + cod).transaction(cur => {
@@ -8631,7 +8668,11 @@ function renderPicksTop() {
   const desde = todos.reduce((m, r) => (!m || r.dia < m ? r.dia : m), '');
   const lista = todos.filter(r => pkTopPer === 'dia' ? r.dia === hoy : (pkTopPer === 'mes' ? r.dia.slice(0, 7) === mes : true));
   const por = {};
-  lista.forEach(r => {
+  const usaTotal = pkTopPer === 'todo' && Object.keys(PK_TOTAL).length > 0;
+  if (usaTotal) {
+    Object.keys(PK_TOTAL).forEach(c => { const t = PK_TOTAL[c]; if (!t) return; por[c] = { c, uni: t.u || 0, n: t.n || 0, dias: t.dias || {}, ult: t.l || '' }; });
+  } else
+  if (!usaTotal) lista.forEach(r => {
     const c = (pkResolverCod(r.rc || r.cod, r.ub) || {}).cod || String(r.cod);
     const o = por[c] || (por[c] = { c, uni: 0, n: 0, dias: {}, ult: '' });
     o.uni += parseFloat(r.cant) || 0; o.n++; o.dias[r.dia] = 1; if (r.ts > o.ult) o.ult = r.ts;
@@ -8640,9 +8681,10 @@ function renderPicksTop() {
   const clave = o => pkTopMet === 'uni' ? o.uni : (pkTopMet === 'n' ? o.n : Object.keys(o.dias).length);
   arr.sort((a, b) => clave(b) - clave(a) || b.n - a.n);
   const top = arr.slice(0, 15), max = top.length ? Math.max(clave(top[0]), 1) : 1;
-  const tUni = lista.reduce((a, r) => a + (parseFloat(r.cant) || 0), 0);
+  const tUni = usaTotal ? arr.reduce((a, o) => a + o.uni, 0) : lista.reduce((a, r) => a + (parseFloat(r.cant) || 0), 0);
+  const desdeT = usaTotal ? Object.keys(PK_TOTAL).reduce((m, c) => { const x = PK_TOTAL[c] && PK_TOTAL[c].p; return x && (!m || x < m) ? x : m; }, '') : desde;
   const btn = (act, txt, fn) => '<button type="button" onclick="' + fn + '" class="jaula-btn" style="flex:1;padding:7px 4px;font-size:12px;' + (act ? 'background:#1f6feb;color:#fff;border-color:#1f6feb' : '') + '">' + txt + '</button>';
-  const etPer = pkTopPer === 'dia' ? 'hoy' : (pkTopPer === 'mes' ? 'este mes' : 'todo lo registrado' + (desde ? ' (desde ' + desde.split('-').reverse().join('/') + ')' : ''));
+  const etPer = pkTopPer === 'dia' ? 'hoy' : (pkTopPer === 'mes' ? 'este mes' : 'total acumulado' + (desdeT ? ' (desde ' + desdeT.split('-').reverse().join('/') + ')' : ''));
   const etMet = pkTopMet === 'uni' ? 'unidades' : (pkTopMet === 'n' ? 'veces pickeado' : 'días distintos');
   let h = '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">🏆 Productos que más salen</div>'
     + '<div class="mod-step-desc">Ranking por producto, sin importar el filtro de arriba.</div>'
