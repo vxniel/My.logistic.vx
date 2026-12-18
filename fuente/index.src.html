@@ -8659,21 +8659,21 @@ function renderPicks() {
 }
 
 /* ===== Productos más pickeados (día / mes / total), independiente del filtro de fechas de arriba ===== */
-let pkTopPer = 'dia', pkTopMet = 'uni', pkTopAbierto = {};
-function pkTopSet(per, met) { if (per) pkTopPer = per; if (met) pkTopMet = met; renderPicksTop(); }
+let pkTopPer = 'dia', pkTopMet = 'uni', pkTopAbierto = {}, pkTopZ = '*';
+function pkTopSet(per, met, z) { if (per) pkTopPer = per; if (met) pkTopMet = met; if (z) pkTopZ = z; renderPicksTop(); }
 function pkTopToggle(c) { pkTopAbierto[c] = !pkTopAbierto[c]; renderPicksTop(); }
 function pkDiasEntre(a, b) { const x = Date.parse(a + 'T12:00:00Z'), y = Date.parse(b + 'T12:00:00Z'); return Math.max(1, Math.round((y - x) / 864e5) + 1); }
 function renderPicksTop() {
   const box = document.getElementById('pk-top'); if (!box) return;
   const hoy = getOfficialNow().toISOString().slice(0, 10), mes = hoy.slice(0, 7);
-  const todos = Object.keys(PICKS).map(k => PICKS[k]).filter(r => !r.und && r.dia);
+  const todos = Object.keys(PICKS).map(k => PICKS[k]).filter(r => !r.und && r.dia && (pkTopZ === '*' || String(r.zona || String(r.ub || '').split('-')[0]).toUpperCase() === pkTopZ));
   const codDe = r => (pkResolverCod(r.rc || r.cod, r.ub) || {}).cod || String(r.cod);
   // historial diario por producto (picks cargados) → sirve para el pico y para el gráfico al abrir un producto
   const hist = {}, desde = todos.reduce((m, r) => (!m || r.dia < m ? r.dia : m), '');
   todos.forEach(r => { const c = codDe(r), h = hist[c] || (hist[c] = {}), d = h[r.dia] || (h[r.dia] = { u: 0, n: 0 }); d.u += parseFloat(r.cant) || 0; d.n++; });
   const lista = todos.filter(r => pkTopPer === 'dia' ? r.dia === hoy : (pkTopPer === 'mes' ? r.dia.slice(0, 7) === mes : true));
   const por = {};
-  const usaTotal = pkTopPer === 'todo' && Object.keys(PK_TOTAL).length > 0;
+  const usaTotal = pkTopPer === 'todo' && pkTopZ === '*' && Object.keys(PK_TOTAL).length > 0;
   if (usaTotal) {
     Object.keys(PK_TOTAL).forEach(c => { const t = PK_TOTAL[c]; if (!t) return; por[c] = { c, uni: t.u || 0, n: t.n || 0, dias: t.dias || {} }; });
   } else {
@@ -8701,10 +8701,11 @@ function renderPicksTop() {
   const valTxt = o => pkTopMet === 'rot' ? fmt(o.rot, 2) + '×' : (pkTopMet === 'flujo' ? fmt(o.flujo, 1) + '/día' : fmt(clave(o)));
   let h = '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">🏆 Rotación y flujo de productos</div>'
     + '<div class="mod-step-desc">Ranking por producto, sin importar el filtro de arriba. Toca un producto para ver su historial día a día.</div>'
-    + '<div style="display:flex;gap:6px;margin-top:10px">' + btn(pkTopPer === 'dia', 'Hoy', "pkTopSet('dia')") + btn(pkTopPer === 'mes', 'Mes', "pkTopSet('mes')") + btn(pkTopPer === 'todo', 'Total', "pkTopSet('todo')") + '</div>'
+    + '<div style="display:flex;gap:6px;margin-top:10px">' + [['*', 'Todos'], ['F', 'F'], ['FV', 'FV'], ['PB', 'PB']].map(z => btn(pkTopZ === z[0], z[1], "pkTopSet(null,null,'" + z[0] + "')")).join('') + '</div>'
+    + '<div style="display:flex;gap:6px;margin-top:6px">' + btn(pkTopPer === 'dia', 'Hoy', "pkTopSet('dia')") + btn(pkTopPer === 'mes', 'Mes', "pkTopSet('mes')") + btn(pkTopPer === 'todo', 'Total', "pkTopSet('todo')") + '</div>'
     + '<div style="display:flex;gap:6px;margin-top:6px">' + btn(pkTopMet === 'rot', '🔄 Rotación', "pkTopSet(null,'rot')") + btn(pkTopMet === 'flujo', '📈 Flujo/día', "pkTopSet(null,'flujo')") + '</div>'
     + '<div style="display:flex;gap:6px;margin-top:6px">' + btn(pkTopMet === 'uni', 'Unidades', "pkTopSet(null,'uni')") + btn(pkTopMet === 'n', 'Veces', "pkTopSet(null,'n')") + btn(pkTopMet === 'dias', 'Días', "pkTopSet(null,'dias')") + '</div>'
-    + '<div style="font-size:12px;color:#8b949e;margin:10px 0 4px">' + recEsc(etPer) + ' · ' + arr.length + ' productos · ' + fmt(tUni) + ' un · orden: ' + recEsc(etMet) + '</div>';
+    + '<div style="font-size:12px;color:#8b949e;margin:10px 0 4px">' + recEsc(etPer) + ' · ' + arr.length + ' productos · ' + fmt(tUni) + ' un · ' + (pkTopZ === '*' ? 'todos los pisos' : 'piso ' + pkTopZ) + (pkTopZ !== '*' && pkTopPer === 'todo' ? ' (picks cargados, ~35 días)' : '') + ' · orden: ' + recEsc(etMet) + '</div>';
   if (!top.length) h += '<div style="color:#8b949e;padding:8px 0">Aún no hay picks en este período.</div>';
   top.forEach((o, i) => {
     const v = clave(o), abierto = !!pkTopAbierto[o.c], cEsc = recEsc(o.c).replace(/'/g, '');
