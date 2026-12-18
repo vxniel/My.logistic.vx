@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Picking asistido Dimerc CCP
 // @namespace    dimerc-ccp
-// @version      3.12
+// @version      3.13
 // @description  Usa la rotacion de la app: abre tu zona primero (PB/FV/F), luego las otras; pone la ubicacion y el producto se escanea a mano
 // @match        http://10.10.180.248/*
 // @run-at       document-end
@@ -108,7 +108,7 @@
   var CAT = null, tIni = new Date().getTime();
   (function () {
     try {
-      var x = new XMLHttpRequest(); x.open('GET', 'https://vxniel.github.io/logisticCCP/picking/catalogo.json?' + Math.floor(new Date().getTime() / 3600000));
+      var x = new XMLHttpRequest(); x.open('GET', 'https://vxniel.github.io/My.logistic.vx/picking/catalogo.json?' + Math.floor(new Date().getTime() / 3600000));
       x.onload = function () { try { if (x.status === 200) CAT = JSON.parse(x.responseText); } catch (e) {} }; x.send();
     } catch (e) {}
   })();

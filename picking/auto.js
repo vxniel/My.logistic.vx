@@ -99,7 +99,7 @@
   var CAT = null, tIni = new Date().getTime();
   (function () {
     try {
-      var x = new XMLHttpRequest(); x.open('GET', 'https://vxniel.github.io/logisticCCP/picking/catalogo.json?' + Math.floor(new Date().getTime() / 3600000));
+      var x = new XMLHttpRequest(); x.open('GET', 'https://vxniel.github.io/My.logistic.vx/picking/catalogo.json?' + Math.floor(new Date().getTime() / 3600000));
       x.onload = function () { try { if (x.status === 200) CAT = JSON.parse(x.responseText); } catch (e) {} }; x.send();
     } catch (e) {}
   })();

@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         Aviso de pedidos - Cajas Sin Piqueo
 // @namespace    vxniel
-// @version      1.1
-// @updateURL    https://vxniel.github.io/logisticCCP/aviso-pedidos.user.js
-// @downloadURL  https://vxniel.github.io/logisticCCP/aviso-pedidos.user.js
+// @version      1.2
+// @updateURL    https://vxniel.github.io/My.logistic.vx/aviso-pedidos.user.js
+// @downloadURL  https://vxniel.github.io/My.logistic.vx/aviso-pedidos.user.js
 // @description  Avisa (pantalla + vibración + pitido) cuando suben los pedidos ALTA / MEDIA / BAJA / VOLUMEN
 // @match        *://*/*
 // @run-at       document-idle
