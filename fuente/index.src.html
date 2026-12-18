@@ -8659,44 +8659,68 @@ function renderPicks() {
 }
 
 /* ===== Productos más pickeados (día / mes / total), independiente del filtro de fechas de arriba ===== */
-let pkTopPer = 'dia', pkTopMet = 'uni';
+let pkTopPer = 'dia', pkTopMet = 'uni', pkTopAbierto = {};
 function pkTopSet(per, met) { if (per) pkTopPer = per; if (met) pkTopMet = met; renderPicksTop(); }
+function pkTopToggle(c) { pkTopAbierto[c] = !pkTopAbierto[c]; renderPicksTop(); }
+function pkDiasEntre(a, b) { const x = Date.parse(a + 'T12:00:00Z'), y = Date.parse(b + 'T12:00:00Z'); return Math.max(1, Math.round((y - x) / 864e5) + 1); }
 function renderPicksTop() {
   const box = document.getElementById('pk-top'); if (!box) return;
   const hoy = getOfficialNow().toISOString().slice(0, 10), mes = hoy.slice(0, 7);
   const todos = Object.keys(PICKS).map(k => PICKS[k]).filter(r => !r.und && r.dia);
-  const desde = todos.reduce((m, r) => (!m || r.dia < m ? r.dia : m), '');
+  const codDe = r => (pkResolverCod(r.rc || r.cod, r.ub) || {}).cod || String(r.cod);
+  // historial diario por producto (picks cargados) → sirve para el pico y para el gráfico al abrir un producto
+  const hist = {}, desde = todos.reduce((m, r) => (!m || r.dia < m ? r.dia : m), '');
+  todos.forEach(r => { const c = codDe(r), h = hist[c] || (hist[c] = {}), d = h[r.dia] || (h[r.dia] = { u: 0, n: 0 }); d.u += parseFloat(r.cant) || 0; d.n++; });
   const lista = todos.filter(r => pkTopPer === 'dia' ? r.dia === hoy : (pkTopPer === 'mes' ? r.dia.slice(0, 7) === mes : true));
   const por = {};
   const usaTotal = pkTopPer === 'todo' && Object.keys(PK_TOTAL).length > 0;
   if (usaTotal) {
-    Object.keys(PK_TOTAL).forEach(c => { const t = PK_TOTAL[c]; if (!t) return; por[c] = { c, uni: t.u || 0, n: t.n || 0, dias: t.dias || {}, ult: t.l || '' }; });
-  } else
-  if (!usaTotal) lista.forEach(r => {
-    const c = (pkResolverCod(r.rc || r.cod, r.ub) || {}).cod || String(r.cod);
-    const o = por[c] || (por[c] = { c, uni: 0, n: 0, dias: {}, ult: '' });
-    o.uni += parseFloat(r.cant) || 0; o.n++; o.dias[r.dia] = 1; if (r.ts > o.ult) o.ult = r.ts;
-  });
-  const arr = Object.keys(por).map(k => por[k]);
-  const clave = o => pkTopMet === 'uni' ? o.uni : (pkTopMet === 'n' ? o.n : Object.keys(o.dias).length);
-  arr.sort((a, b) => clave(b) - clave(a) || b.n - a.n);
-  const top = arr.slice(0, 15), max = top.length ? Math.max(clave(top[0]), 1) : 1;
-  const tUni = usaTotal ? arr.reduce((a, o) => a + o.uni, 0) : lista.reduce((a, r) => a + (parseFloat(r.cant) || 0), 0);
+    Object.keys(PK_TOTAL).forEach(c => { const t = PK_TOTAL[c]; if (!t) return; por[c] = { c, uni: t.u || 0, n: t.n || 0, dias: t.dias || {} }; });
+  } else {
+    lista.forEach(r => { const c = codDe(r), o = por[c] || (por[c] = { c, uni: 0, n: 0, dias: {} }); o.uni += parseFloat(r.cant) || 0; o.n++; o.dias[r.dia] = 1; });
+  }
   const desdeT = usaTotal ? Object.keys(PK_TOTAL).reduce((m, c) => { const x = PK_TOTAL[c] && PK_TOTAL[c].p; return x && (!m || x < m) ? x : m; }, '') : desde;
+  const diasPer = pkTopPer === 'dia' ? 1 : (pkTopPer === 'mes' ? parseInt(hoy.slice(8, 10), 10) : pkDiasEntre(desdeT || hoy, hoy));
+  const arr = Object.keys(por).map(k => {
+    const o = por[k], p = pkResolverCod(k), st = p ? (parseInt(p.stock) || 0) : 0;
+    o.p = p; o.st = st; o.nd = Object.keys(o.dias).length;
+    o.flujo = o.uni / diasPer;                       // unidades por día (promedio del período)
+    o.rot = o.uni / Math.max(st, 1);                 // veces que "rotó" el stock actual en el período
+    o.cob = o.flujo > 0 ? st / o.flujo : null;       // días que alcanza el stock al ritmo del período
+    const h = hist[k] || {}; o.pico = Object.keys(h).reduce((m, d) => Math.max(m, h[d].u), 0);
+    return o;
+  });
+  const clave = o => ({ uni: o.uni, n: o.n, dias: o.nd, rot: o.rot, flujo: o.flujo }[pkTopMet]);
+  arr.sort((a, b) => clave(b) - clave(a) || b.n - a.n);
+  const top = arr.slice(0, 15), max = top.length ? Math.max(clave(top[0]), 0.0001) : 1;
+  const tUni = arr.reduce((a, o) => a + o.uni, 0);
+  const fmt = (v, d) => (+v).toLocaleString('es-CL', { maximumFractionDigits: d == null ? 0 : d });
   const btn = (act, txt, fn) => '<button type="button" onclick="' + fn + '" class="jaula-btn" style="flex:1;padding:7px 4px;font-size:12px;' + (act ? 'background:#1f6feb;color:#fff;border-color:#1f6feb' : '') + '">' + txt + '</button>';
-  const etPer = pkTopPer === 'dia' ? 'hoy' : (pkTopPer === 'mes' ? 'este mes' : 'total acumulado' + (desdeT ? ' (desde ' + desdeT.split('-').reverse().join('/') + ')' : ''));
-  const etMet = pkTopMet === 'uni' ? 'unidades' : (pkTopMet === 'n' ? 'veces pickeado' : 'días distintos');
-  let h = '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">🏆 Productos que más salen</div>'
-    + '<div class="mod-step-desc">Ranking por producto, sin importar el filtro de arriba.</div>'
+  const etPer = pkTopPer === 'dia' ? 'hoy' : (pkTopPer === 'mes' ? 'este mes (' + diasPer + ' días)' : 'total acumulado' + (desdeT ? ' desde ' + desdeT.split('-').reverse().join('/') + ' (' + diasPer + ' días)' : ''));
+  const etMet = { uni: 'unidades', n: 'veces pickeado', dias: 'días distintos', rot: 'rotación (unidades ÷ stock actual)', flujo: 'flujo (unidades por día)' }[pkTopMet];
+  const valTxt = o => pkTopMet === 'rot' ? fmt(o.rot, 2) + '×' : (pkTopMet === 'flujo' ? fmt(o.flujo, 1) + '/día' : fmt(clave(o)));
+  let h = '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">🏆 Rotación y flujo de productos</div>'
+    + '<div class="mod-step-desc">Ranking por producto, sin importar el filtro de arriba. Toca un producto para ver su historial día a día.</div>'
     + '<div style="display:flex;gap:6px;margin-top:10px">' + btn(pkTopPer === 'dia', 'Hoy', "pkTopSet('dia')") + btn(pkTopPer === 'mes', 'Mes', "pkTopSet('mes')") + btn(pkTopPer === 'todo', 'Total', "pkTopSet('todo')") + '</div>'
+    + '<div style="display:flex;gap:6px;margin-top:6px">' + btn(pkTopMet === 'rot', '🔄 Rotación', "pkTopSet(null,'rot')") + btn(pkTopMet === 'flujo', '📈 Flujo/día', "pkTopSet(null,'flujo')") + '</div>'
     + '<div style="display:flex;gap:6px;margin-top:6px">' + btn(pkTopMet === 'uni', 'Unidades', "pkTopSet(null,'uni')") + btn(pkTopMet === 'n', 'Veces', "pkTopSet(null,'n')") + btn(pkTopMet === 'dias', 'Días', "pkTopSet(null,'dias')") + '</div>'
-    + '<div style="font-size:12px;color:#8b949e;margin:10px 0 4px">' + recEsc(etPer) + ' · ' + arr.length + ' productos · ' + tUni.toLocaleString('es-CL') + ' un · ordenado por ' + etMet + '</div>';
+    + '<div style="font-size:12px;color:#8b949e;margin:10px 0 4px">' + recEsc(etPer) + ' · ' + arr.length + ' productos · ' + fmt(tUni) + ' un · orden: ' + recEsc(etMet) + '</div>';
   if (!top.length) h += '<div style="color:#8b949e;padding:8px 0">Aún no hay picks en este período.</div>';
   top.forEach((o, i) => {
-    const p = pkResolverCod(o.c), nd = Object.keys(o.dias).length, v = clave(o);
-    h += '<div style="padding:7px 0;border-top:1px solid #21262d"><div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><span><b style="color:#58a6ff">' + (i + 1) + '.</b> ' + recEsc(o.c) + ' ' + recEsc(p ? p.desc.slice(0, 30) : '') + '</span><b>' + v.toLocaleString('es-CL') + '</b></div>'
+    const v = clave(o), abierto = !!pkTopAbierto[o.c], cEsc = recEsc(o.c).replace(/'/g, '');
+    h += '<div style="padding:7px 0;border-top:1px solid #21262d" onclick="pkTopToggle(\'' + cEsc + '\')"><div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><span><b style="color:#58a6ff">' + (i + 1) + '.</b> ' + recEsc(o.c) + ' ' + recEsc(o.p ? o.p.desc.slice(0, 28) : '') + '</span><b>' + valTxt(o) + '</b></div>'
       + '<div style="height:7px;background:#161b22;border-radius:4px;margin:5px 0"><div style="height:7px;width:' + Math.max(3, Math.round(v / max * 100)) + '%;background:#1f6feb;border-radius:4px"></div></div>'
-      + '<div style="font-size:11px;color:#8b949e">' + o.uni.toLocaleString('es-CL') + ' un · ' + o.n + ' picks · ' + nd + (nd === 1 ? ' día' : ' días') + (p && p.stock != null ? ' · stock ' + p.stock : '') + '</div></div>';
+      + '<div style="font-size:11px;color:#8b949e">' + fmt(o.uni) + ' un · ' + o.n + ' picks · ' + o.nd + (o.nd === 1 ? ' día' : ' días') + ' · flujo ' + fmt(o.flujo, 1) + '/día · rotación ' + fmt(o.rot, 2) + '× · stock ' + fmt(o.st) + (o.cob != null ? ' (alcanza ' + (o.cob > 999 ? '+999' : fmt(o.cob, 0)) + ' d)' : '') + (o.pico ? ' · pico ' + fmt(o.pico) + ' un/día' : '') + ' ▾</div>';
+    if (abierto) {
+      const hh = hist[o.c] || {}, dias = [];
+      for (let k = 29; k >= 0; k--) dias.push(new Date(Date.parse(hoy + 'T12:00:00Z') - k * 864e5).toISOString().slice(0, 10));
+      const mx = Math.max.apply(null, dias.map(d => (hh[d] ? hh[d].u : 0)).concat([1]));
+      h += '<div style="margin-top:8px;background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:8px"><div style="font-size:11px;color:#8b949e;margin-bottom:4px">Historial últimos 30 días (unidades por día)</div>'
+        + '<div style="display:flex;align-items:flex-end;height:70px">' + dias.map(d => { const u = hh[d] ? hh[d].u : 0; return '<div title="' + d + ': ' + u + ' un" style="flex:1;margin:0 1px;background:' + (u ? '#238636' : '#161b22') + ';height:' + (u ? Math.max(4, Math.round(u / mx * 70)) : 2) + 'px"></div>'; }).join('') + '</div>'
+        + '<div style="display:flex;justify-content:space-between;font-size:10px;color:#6e7681;margin-top:2px"><span>' + dias[0].slice(5).split('-').reverse().join('/') + '</span><span>' + hoy.slice(5).split('-').reverse().join('/') + '</span></div>'
+        + '<div style="font-size:11px;color:#8b949e;margin-top:6px">' + dias.filter(d => hh[d]).reverse().slice(0, 7).map(d => d.slice(5).split('-').reverse().join('/') + ': ' + fmt(hh[d].u) + ' un (' + hh[d].n + ' picks)').join('<br>') + '</div></div>';
+    }
+    h += '</div>';
   });
   box.innerHTML = h + '</div>';
 }
