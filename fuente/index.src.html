@@ -8616,12 +8616,12 @@ function pkStats(lista) {
   const por = {};
   lista.filter(r => !r.und).forEach(r => {
     const u = pkNorm(r.user) || 'SIN IDENTIFICAR';
-    const o = por[u] || (por[u] = { u, lineas: 0, uni: 0, bultos: 0, sinCant: 0, zonas: {}, fuera: 0, conZona: 0, ts: [], prods: {} });
+    const o = por[u] || (por[u] = { u, lineas: 0, uni: 0, bultos: 0, sinCant: 0, zonas: {}, fuera: 0, conZona: 0, ts: [], prods: {}, ubs: {} });
     o.lineas++; o.uni += parseFloat(r.cant) || 0; if (r.bulto) o.bultos++; if (!r.cant) o.sinCant++;
     const z = String(r.zona || '').toUpperCase(); o.zonas[z] = (o.zonas[z] || 0) + 1;
     const rz = planZonaDe(r.dia, u); if (rz) { o.conZona++; if (rz !== z) o.fuera++; }
     o.ts.push(new Date(r.ts).getTime());
-    const rc = (pkResolverCod(r.rc || r.cod, r.ub) || {}).cod || r.cod; o.prods[rc] = (o.prods[rc] || 0) + (parseFloat(r.cant) || 0);
+    const rc = (pkResolverCod(r.rc || r.cod, r.ub) || {}).cod || r.cod; o.prods[rc] = (o.prods[rc] || 0) + (parseFloat(r.cant) || 0); pkUbAdd(o.ubs, rc, r);
   });
   Object.keys(por).forEach(u => {
     const o = por[u]; o.ts.sort((x, y) => x - y); let act = 0;
@@ -8629,6 +8629,14 @@ function pkStats(lista) {
     o.horas = act / 3600000; o.porHora = o.horas > 0.05 ? Math.round(o.lineas / o.horas) : null;
   });
   return Object.keys(por).map(k => por[k]).sort((x, y) => y.lineas - x.lineas);
+}
+// Ubicaciones donde se pickeó cada producto (las del pick; si no hay, las que tiene el producto en la app)
+function pkUbAdd(map, c, r) { const u = String(r.ru || r.ub || '').trim(); if (u) (map[c] || (map[c] = {}))[u] = 1; }
+function pkUbTxt(c, set) {
+  let l = Object.keys(set || {});
+  if (!l.length) { const p = pkResolverCod(c); l = String((p && p.ubic) || '').split(',').map(x => x.trim()).filter(Boolean); }
+  if (!l.length) return 'sin ubicación en la app';
+  return recEsc(l.slice(0, 3).join(', ')) + (l.length > 3 ? ' +' + (l.length - 3) : '');
 }
 function renderPicks() {
   const dash = document.getElementById('pk-dash'); if (!dash) return;
@@ -8642,7 +8650,7 @@ function renderPicks() {
   h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">👥 Por persona</div>';
   st.forEach(o => {
     const zs = Object.keys(o.zonas).sort().map(z => recEsc(planNomZona(z)) + ' ' + o.zonas[z]).join(' · ');
-    const top = Object.keys(o.prods).sort((a, b) => o.prods[b] - o.prods[a]).slice(0, 3).map(c => { const p = pkResolverCod(c); return recEsc(c) + (p ? ' ' + recEsc(p.desc.slice(0, 22)) : '') + ' (' + o.prods[c] + ')'; }).join('<br>');
+    const top = Object.keys(o.prods).sort((a, b) => o.prods[b] - o.prods[a]).slice(0, 3).map(c => { const p = pkResolverCod(c); return recEsc(c) + (p ? ' ' + recEsc(p.desc.slice(0, 22)) : '') + ' · 📍 ' + pkUbTxt(c, o.ubs[c]) + ' (' + o.prods[c] + ')'; }).join('<br>');
     h += '<div style="margin-top:12px;padding-top:10px;border-top:1px solid #21262d"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + recEsc(o.u) + '</b><span style="color:#8b949e">' + o.lineas + ' picks · ' + o.uni.toLocaleString('es-CL') + ' un</span></div>'
       + '<div style="height:8px;background:#161b22;border-radius:4px;margin:6px 0"><div style="height:8px;width:' + Math.round(o.lineas / max * 100) + '%;background:#238636;border-radius:4px"></div></div>'
       + '<div style="font-size:12px;color:#8b949e">⏱ ' + (o.horas ? o.horas.toFixed(1) + ' h activo' : '—') + (o.porHora ? ' · ' + o.porHora + ' picks/hora' : '') + ' · 📦 ' + o.bultos + ' bultos · zonas: ' + (zs || '—')
@@ -8671,7 +8679,8 @@ function renderPicksTop() {
   const codDe = r => (pkResolverCod(r.rc || r.cod, r.ub) || {}).cod || String(r.cod);
   // historial diario por producto (picks cargados) → sirve para el pico y para el gráfico al abrir un producto
   const hist = {}, desde = todos.reduce((m, r) => (!m || r.dia < m ? r.dia : m), '');
-  todos.forEach(r => { const c = codDe(r), h = hist[c] || (hist[c] = {}), d = h[r.dia] || (h[r.dia] = { u: 0, n: 0 }); d.u += parseFloat(r.cant) || 0; d.n++; });
+  const ubsTop = {};
+  todos.forEach(r => { const c = codDe(r), h = hist[c] || (hist[c] = {}), d = h[r.dia] || (h[r.dia] = { u: 0, n: 0 }); d.u += parseFloat(r.cant) || 0; d.n++; pkUbAdd(ubsTop, c, r); });
   const lista = todos.filter(r => pkTopPer === 'dia' ? r.dia === hoy : (pkTopPer === 'mes' ? r.dia.slice(0, 7) === mes : true));
   const por = {};
   const usaTotal = pkTopPer === 'todo' && pkTopZ === '*' && Object.keys(PK_TOTAL).length > 0;
@@ -8712,7 +8721,7 @@ function renderPicksTop() {
     const v = clave(o), abierto = !!pkTopAbierto[o.c], cEsc = recEsc(o.c).replace(/'/g, '');
     h += '<div style="padding:7px 0;border-top:1px solid #21262d" onclick="pkTopToggle(\'' + cEsc + '\')"><div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><span><b style="color:#58a6ff">' + (i + 1) + '.</b> ' + recEsc(o.c) + ' ' + recEsc(o.p ? o.p.desc.slice(0, 28) : '') + '</span><b>' + valTxt(o) + '</b></div>'
       + '<div style="height:7px;background:#161b22;border-radius:4px;margin:5px 0"><div style="height:7px;width:' + Math.max(3, Math.round(v / max * 100)) + '%;background:#1f6feb;border-radius:4px"></div></div>'
-      + '<div style="font-size:11px;color:#8b949e">' + fmt(o.uni) + ' un · ' + o.n + ' picks · ' + o.nd + (o.nd === 1 ? ' día' : ' días') + ' · flujo ' + fmt(o.flujo, 1) + '/día · rotación ' + fmt(o.rot, 2) + '× · stock ' + fmt(o.st) + (o.cob != null ? ' (alcanza ' + (o.cob > 999 ? '+999' : fmt(o.cob, 0)) + ' d)' : '') + (o.pico ? ' · pico ' + fmt(o.pico) + ' un/día' : '') + ' ▾</div>';
+      + '<div style="font-size:11px;color:#8b949e">📍 ' + pkUbTxt(o.c, ubsTop[o.c]) + ' · ' + fmt(o.uni) + ' un · ' + o.n + ' picks · ' + o.nd + (o.nd === 1 ? ' día' : ' días') + ' · flujo ' + fmt(o.flujo, 1) + '/día · rotación ' + fmt(o.rot, 2) + '× · stock ' + fmt(o.st) + (o.cob != null ? ' (alcanza ' + (o.cob > 999 ? '+999' : fmt(o.cob, 0)) + ' d)' : '') + (o.pico ? ' · pico ' + fmt(o.pico) + ' un/día' : '') + ' ▾</div>';
     if (abierto) {
       const hh = hist[o.c] || {}, dias = [];
       for (let k = 29; k >= 0; k--) dias.push(new Date(Date.parse(hoy + 'T12:00:00Z') - k * 864e5).toISOString().slice(0, 10));
