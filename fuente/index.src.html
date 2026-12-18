@@ -8561,7 +8561,8 @@ function pickReprocesar() {
 function pickDeshacer(id) {
   const r = PICKS[id], db = window._db; if (!r || !db) return;
   if (r.und) { pkModal('↩ Deshacer', 'Este pick ya estaba deshecho.', false, 'Cerrar', () => ''); return; }
-  pkModal('↩ Deshacer pick', r.cod + ' · ' + r.ub + ' · ' + r.cant + ' un\nSe devolverán ' + (r.apl || 0) + ' un al stock de esa ubicación.', false, 'Deshacer', () => { pickDeshacerOk(id); return ''; });
+  const pd = pkResolverCod(r.rc || r.cod, r.ub);
+  pkModal('↩ Deshacer pick', (pd ? pd.cod : r.cod) + ' · ' + r.ub + ' · ' + r.cant + ' un\nSe devolverán ' + (r.apl || 0) + ' un al stock de esa ubicación.', false, 'Deshacer', () => { pickDeshacerOk(id); return ''; });
 }
 function pickDeshacerOk(id) {
   const r = PICKS[id], db = window._db; if (!r || !db || r.und) return;
@@ -8653,7 +8654,7 @@ function renderPicks() {
   lista.slice().reverse().slice(0, 60).forEach(r => {
     const p = pkResolverCod(r.rc || r.cod, r.ub), est = r.und ? '↩ deshecho' : (r.ap === 'sin_prod' ? '⚠️ producto no está en la app <a href="#" onclick="pkVincular(\'' + recEsc(r.id) + '\');return false" style="color:#58a6ff">🔗 vincular</a>' : (r.ap === 'sin_cant' || !r.cant ? '⚠️ sin cantidad' : (r.ap ? '−' + (r.apl != null ? r.apl : r.cant) + ' un · stock ' + (r.stk != null ? r.stk : '') : '⏳ pendiente')));
     h += '<div style="padding:7px 0;border-bottom:1px solid #21262d;font-size:12px;' + (r.und ? 'opacity:.5' : '') + '"><div style="display:flex;justify-content:space-between;gap:6px"><span>' + recHora(r.ts) + ' · <b>' + recEsc(pkNorm(r.user) || 'SIN IDENTIFICAR') + '</b></span><span style="color:#8b949e">' + est + '</span></div>'
-      + '<div>' + recEsc(r.cod) + ' ' + recEsc(p ? p.desc.slice(0, 34) : '') + '</div><div style="color:#8b949e">' + recEsc(r.ub) + ' · ' + (r.cant || '?') + ' un' + (r.bulto ? ' · bulto terminado' : '') + (r.und ? '' : ' <a href="#" onclick="pickDeshacer(\'' + recEsc(r.id) + '\');return false" style="color:#f0883e;margin-left:8px">↩ deshacer</a>') + '</div></div>';
+      + '<div>' + recEsc(p ? p.cod : r.cod) + ' ' + recEsc(p ? p.desc.slice(0, 34) : '') + '</div><div style="color:#8b949e">' + recEsc(r.ub) + ' · ' + (r.cant || '?') + ' un' + (r.bulto ? ' · bulto terminado' : '') + (r.und ? '' : ' <a href="#" onclick="pickDeshacer(\'' + recEsc(r.id) + '\');return false" style="color:#f0883e;margin-left:8px">↩ deshacer</a>') + '</div></div>';
   });
   dash.innerHTML = h + '</div></div>';
 }
@@ -8727,7 +8728,7 @@ function renderPicksTop() {
 }
 function exportarPicks() {
   const l = pkLista(); if (!l.length) { alert('No hay picks en este período.'); return; }
-  const rows = l.map(r => { const p = pkResolverCod(r.rc || r.cod, r.ub); return { Fecha: r.dia, Hora: recHora(r.ts), Usuario: pkNorm(r.user), Código: r.cod, Descripción: p ? p.desc : '', Ubicación: r.ub, Zona: r.zona, Cantidad: r.cant, 'Bulto terminado': r.bulto ? 'Sí' : '', Estado: r.und ? 'Deshecho' : (r.ap ? 'Descontado' : 'Pendiente'), 'Descontado': r.apl != null ? r.apl : '' }; });
+  const rows = l.map(r => { const p = pkResolverCod(r.rc || r.cod, r.ub); return { Fecha: r.dia, Hora: recHora(r.ts), Usuario: pkNorm(r.user), Código: p ? p.cod : r.cod, 'Código ERP': r.cod, Descripción: p ? p.desc : '', Ubicación: r.ub, Zona: r.zona, Cantidad: r.cant, 'Bulto terminado': r.bulto ? 'Sí' : '', Estado: r.und ? 'Deshecho' : (r.ap ? 'Descontado' : 'Pendiente'), 'Descontado': r.apl != null ? r.apl : '' }; });
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Picks');
   XLSX.writeFile(wb, 'Picking(' + pkRango()[0] + '_a_' + pkRango()[1] + ').xlsx');
 }
