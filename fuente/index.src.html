@@ -5974,6 +5974,7 @@ function _setupFirebase() {
 
   try { if (typeof planFbListen === 'function') planFbListen(db); } catch(e) { console.error('planificación: listener', e); }
   try { if (typeof pickFbListen === 'function') pickFbListen(db); } catch(e) { console.error('picks: listener', e); }
+  try { if (typeof recFbListen === 'function') recFbListen(db); } catch(e) { console.error('recepción: listener', e); }
 
   // ── Escuchar estado_stock en tiempo real para TODOS los productos ──
   // Este es el valor que realmente persiste entre sesiones/dispositivos: sin este
@@ -9015,7 +9016,47 @@ function planExportTareas() {
 const REC_KEY = 'dimerc_recepcion';
 let recTipo = '';
 function recLoad() { try { const a = JSON.parse(localStorage.getItem(REC_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch(e) { return []; } }
-function recSave(a) { try { localStorage.setItem(REC_KEY, JSON.stringify(a)); } catch(e) {} }
+function recSave(a) { try { localStorage.setItem(REC_KEY, JSON.stringify(a)); } catch(e) {} recSync(a); }
+// Sincronización entre Zebras (Firebase): las recepciones CERRADAS y los productos enlazados se comparten
+let _recSync = {}, _recEnlRem = null, _recRT = 0;
+function recSync(a) {
+  const db = window._db; if (!db) return;
+  try {
+    const ids = {};
+    a.forEach(r => { if (!r.cerrada) return; ids[r.id] = 1; const j = JSON.stringify(r); if (_recSync[r.id] !== j) { _recSync[r.id] = j; db.ref('recepciones/' + r.id).set(JSON.parse(j)); } });
+    Object.keys(_recSync).forEach(id => { if (!ids[id]) { delete _recSync[id]; db.ref('recepciones/' + id).remove(); } });
+  } catch(e) {}
+}
+function recRefrescar() {
+  clearTimeout(_recRT);
+  _recRT = setTimeout(() => { try { const d = document.getElementById('rec-date-select'); if (d && d.value) { renderRec(); renderRecEnlaces(); } } catch(e) {} }, 250);
+}
+function recFbListen(db) {
+  const guardar = a => { try { localStorage.setItem(REC_KEY, JSON.stringify(a)); } catch(e) {} };
+  const remoto = r => {
+    if (!r || !r.id || !r.cerrada) return;
+    if (!Array.isArray(r.pallets)) r.pallets = r.pallets ? Object.keys(r.pallets).map(k => r.pallets[k]) : [];
+    const a = recLoad(), i = a.findIndex(x => x.id === r.id);
+    if (i >= 0 && !a[i].cerrada) return;                  // la tengo reabierta aquí: manda lo local
+    if (i >= 0) { if (JSON.stringify(a[i]) === JSON.stringify(r)) { _recSync[r.id] = JSON.stringify(r); return; } a[i] = r; } else a.push(r);
+    _recSync[r.id] = JSON.stringify(r); guardar(a); recRefrescar();
+  };
+  db.ref('recepciones').on('child_added', s => remoto(s.val()));
+  db.ref('recepciones').on('child_changed', s => remoto(s.val()));
+  db.ref('recepciones').on('child_removed', s => {
+    const id = +s.key, a = recLoad(), i = a.findIndex(x => x.id === id && x.cerrada);
+    delete _recSync[id]; if (i < 0) return; a.splice(i, 1); guardar(a); recRefrescar();
+  });
+  try { db.ref('recepciones').once('value', s => { const rem = s.val() || {}; recLoad().forEach(x => { if (x.cerrada && !rem[x.id]) _recSync[x.id] = null; }); recSync(recLoad()); }); } catch(e) {}
+  db.ref('rec_enlaces').on('value', s => {
+    const rem = s.val() || {}; let loc = recEnlaces(), ch = false;
+    if (_recEnlRem) Object.keys(_recEnlRem).forEach(k => { if (!(k in rem) && k in loc) { delete loc[k]; ch = true; } });
+    Object.keys(rem).forEach(k => { if (JSON.stringify(loc[k]) !== JSON.stringify(rem[k])) { loc[k] = rem[k]; ch = true; } });
+    const prev = _recEnlRem === null; _recEnlRem = rem;
+    if (ch) { try { localStorage.setItem('dimerc_rec_enlaces', JSON.stringify(loc)); } catch(e) {} recRefrescar(); }
+    if (prev) recEnlSave(loc);                            // lo que solo existía en esta Zebra se sube
+  });
+}
 function recAbierta(a) { for (let i = 0; i < a.length; i++) { if (!a[i].cerrada) return a[i]; } return null; }
 function recFecha() { return document.getElementById('rec-date-select').value; }
 function recUser() { return String(window._loggedUser || '').trim() || '—'; }
@@ -9068,7 +9109,16 @@ function recActivarSku(sk, en) {
   recInfo('✅ SKU reconocido: ' + (d ? d.desc : en.app) + '. Ahora escanea los N° de pallet.', true);
 }
 function recEnlaces() { try { return JSON.parse(localStorage.getItem('dimerc_rec_enlaces') || '{}') || {}; } catch(e) { return {}; } }
-function recEnlSave(en) { try { localStorage.setItem('dimerc_rec_enlaces', JSON.stringify(en)); } catch(e) {} }
+function recEnlSave(en) {
+  try { localStorage.setItem('dimerc_rec_enlaces', JSON.stringify(en)); } catch(e) {}
+  const db = window._db; if (!db || _recEnlRem === null) return;
+  try {
+    const up = {}; let n = 0;
+    Object.keys(en).forEach(k => { if (JSON.stringify(en[k]) !== JSON.stringify(_recEnlRem[k])) { up[k] = en[k]; n++; } });
+    Object.keys(_recEnlRem).forEach(k => { if (!(k in en)) { up[k] = null; n++; } });
+    if (n) db.ref('rec_enlaces').update(up);
+  } catch(e) {}
+}
 function recEnl(prod) { const v = recEnlaces()[prod]; if (!v) return null; return typeof v === 'string' ? { app: v, b: 0 } : v; }   // {app: código interno, b: bultos por pallet}
 function recSetBultosEnlace(prod, v) { const en = recEnlaces(), e = recEnl(prod), n = parseInt(v, 10); if (!e || !(n > 0)) { renderRecEnlaces(); return; } e.b = n; en[prod] = e; recEnlSave(en); }
 function recQuitarEnlace(prod) { if (!confirm('¿Quitar el enlace de ' + prod + '? Se pedirá de nuevo al escanear.')) return; const en = recEnlaces(); delete en[prod]; recEnlSave(en); renderRecEnlaces(); }
