@@ -1324,6 +1324,7 @@ body.locked #section-produccion{display:none!important}
         <button class="mod-type-btn" id="btn-type-ubic" onclick="setModType('ubic')">📍 Ubicación</button>
         <button class="mod-type-btn active" id="btn-type-stock" onclick="setModType('stock')">📦 Stock</button>
         <button class="mod-type-btn" id="btn-type-nuevo" onclick="setModType('nuevo')">🆕 Nuevo Producto</button>
+        <button class="mod-type-btn" id="btn-type-elim" onclick="setModType('elim')">🗑️ Eliminar producto</button>
       </div>
       <div class="mod-step-label" id="mod-step1-label">Paso 1 — Producto a actualizar stock</div>
       <div class="mod-step-desc" id="mod-step1-desc">Escanea o ingresa el código del producto</div>
@@ -2099,7 +2100,7 @@ modCodEl.addEventListener('input', e => {
   document.getElementById('mod-xbtn').style.display = v ? 'block' : 'none';
   modSearchProduct(v);
 });
-modCodEl.addEventListener('keydown', e => { if(e.key==='Enter') modGoStep2(); });
+modCodEl.addEventListener('keydown', e => { if(e.key==='Enter') { if (modType==='elim') { if (modCurrentProduct) modElimPedir(); } else modGoStep2(); } });
 
 function modClear() {
   modCodEl.value=''; document.getElementById('mod-xbtn').style.display='none';
@@ -2132,8 +2133,37 @@ function modSearchProduct(v) {
     <div class="mod-product-name">${found.desc}</div>
     <div class="mod-product-sub">Código: <b style="color:#e6edf3">${found.cod}</b> · ${found.calle?'Calle '+found.calle:''} Dpto.${found.dep}</div>
     <div style="margin-top:5px">${ubics}</div>
-  </div>`;
+  </div>` + (modType==='elim' ? `<button type="button" class="mod-confirm-btn" style="margin-top:10px;background:#da3633;border-color:#da3633" onclick="modElimPedir()">🗑️ Eliminar este producto…</button>` : '');
   preview.style.display='block';
+}
+// ── Eliminar producto: siempre pide confirmación; el borrado se registra como cambio y se replica a todas las Zebras
+function aplicarElim(cod) {
+  cod = String(cod);
+  for (let i = DATA.length - 1; i >= 0; i--) if (DATA[i].cod === cod) DATA.splice(i, 1);
+  Object.keys(BIDX).forEach(k => { delete BIDX[k]; });
+  DATA.forEach((d, i) => { (d.barras || []).forEach(b => { if (!BIDX[b]) BIDX[b] = []; BIDX[b].push(i); }); });
+  try { nuevosCacheSet(nuevosCacheGet().filter(x => x && x.cod !== cod)); } catch(e) {}
+  try { if (window.refrescarApp) window.refrescarApp(); } catch(e) {}
+}
+function modElimPedir() {
+  const p = modCurrentProduct; if (!p) return;
+  const st = parseInt(p.stock) || 0;
+  pkModal('🗑️ ¿Eliminar producto?', p.desc + '\nCódigo: ' + p.cod + '\nUbicación: ' + (p.ubic || '—') + '\nStock: ' + st + (st > 0 ? '  ⚠️ aún tiene stock' : '') + '\n\nSe eliminará de la app en TODAS las Zebras.', false, 'Sí, eliminar', () => { modElimOk(p.cod); return ''; });
+}
+function modElimOk(cod) {
+  const p = DATA.find(d => d.cod === cod); if (!p) return;
+  const user = String(window._loggedUser || '').toUpperCase() || '—', desc = p.desc, ub = p.ubic || '—';
+  window.encolarCambio(cod, desc, ub, '—', user, 'elim', null);
+  aplicarElim(cod);
+  try {
+    const hist = JSON.parse(localStorage.getItem('dimerc_hist') || '[]');
+    hist.unshift({ ts: getOfficialNow().toLocaleString('es-CL'), _tsRaw: getOfficialNow().toISOString(), tipo: '🗑️ Producto eliminado', cod: cod, desc: desc, de: ub, a: '—', user: user });
+    if (hist.length > 5000) hist.pop();
+    localStorage.setItem('dimerc_hist', JSON.stringify(hist));
+  } catch(e) {}
+  modClear();
+  try { (window.showToast || function(){})('🗑️ Producto eliminado: ' + cod); } catch(e) {}
+  try { renderModHistory(); } catch(e) {}
 }
 
 let modTypeAtStep2 = null; // snapshot del tipo con el que se generó el paso 2, evita desincronización
@@ -2347,6 +2377,8 @@ function setModType(type) {
   document.getElementById('btn-type-ubic').classList.toggle('active', type==='ubic');
   document.getElementById('btn-type-stock').classList.toggle('active', type==='stock');
   document.getElementById('btn-type-nuevo').classList.toggle('active', type==='nuevo');
+  document.getElementById('btn-type-elim').classList.toggle('active', type==='elim');
+  try { document.getElementById('mod-step2').style.display = 'none'; document.getElementById('mod-product-preview').innerHTML = ''; document.getElementById('mod-product-preview').style.display = 'none'; modCurrentProduct = null; document.getElementById('mod-cod').value = ''; document.getElementById('mod-xbtn').style.display = 'none'; } catch(e) {}
 
   document.getElementById('mod-existing-search').style.display = type==='nuevo' ? 'none' : 'block';
   document.getElementById('mod-nuevo-form').style.display = type==='nuevo' ? 'block' : 'none';
@@ -2356,12 +2388,12 @@ function setModType(type) {
     document.getElementById('mod-step1-desc').textContent = 'Ingresa el código, descripción y ubicación inicial';
     return;
   }
-  document.getElementById('mod-step1-label').textContent = type==='ubic'
+  document.getElementById('mod-step1-label').textContent = type==='elim' ? 'Paso 1 — Producto a eliminar' : (type==='ubic'
     ? 'Paso 1 — Producto a reubicar'
-    : 'Paso 1 — Producto a actualizar stock';
-  document.getElementById('mod-step1-desc').textContent = type==='ubic'
+    : 'Paso 1 — Producto a actualizar stock');
+  document.getElementById('mod-step1-desc').textContent = type==='elim' ? 'Escanea o ingresa el código del producto. Te pediré confirmación antes de eliminarlo.' : (type==='ubic'
     ? 'Escanea o ingresa el código del producto a reubicar'
-    : 'Escanea o ingresa el código del producto';
+    : 'Escanea o ingresa el código del producto');
 }
 
 // Genera una tarjeta por CADA ubicación real del producto (no por tipo de zona genérico).
@@ -5915,6 +5947,9 @@ function _setupFirebase() {
         if (typeof DATA !== 'undefined')
           prodsDe(d.cod).forEach(p => { p.vcto = d.a; p.tieneVz = 'S'; });
         if (!esEcoLocal) guardarEnHistorialLocal('dimerc_vcto_hist', { ts: '', _lazyTs: 1, _tsRaw: d.ts, cod: d.cod, desc: d.desc, de: d.de, a: d.a, user: d.user });
+      } else if (d.tipo === 'elim') {
+        if (typeof DATA !== 'undefined') aplicarElim(d.cod);
+        if (!esEcoLocal) guardarEnHistorialLocal('dimerc_hist', { ts: '', _lazyTs: 1, _tsRaw: d.ts, tipo:'🗑️ Producto eliminado', cod: d.cod, desc: d.desc, de: d.de, a: '—', user: d.user });
       } else if (d.tipo === 'nuevo') {
         if (typeof DATA !== 'undefined') {
           const calle = (d.a||'').split('-')[1] || '';
@@ -6075,6 +6110,7 @@ function _setupFirebase() {
                 if (new Date(d.ts).getTime() < _fbBaseTs) return;
                 if (/^(consec|bulto|pedido)/.test(String(d.tipo || ''))) { try { if ((String(d.tipo).indexOf('bulto') === 0 ? window.bultoAplicarCambio(d) : (String(d.tipo).indexOf('pedido') === 0 ? window.pedidoAplicarCambio(d) : window.consecAplicarCambio(d)))) recibidos++; } catch(e) {} return; }
                 if (d.tipo !== 'ubic' && d.tipo !== 'nuevo' && d.tipo !== 'stock') return;
+                if (d.tipo === 'nuevo' && Object.keys(todo).some(function(k2) { const e2 = todo[k2]; return e2 && e2.tipo === 'elim' && e2.cod === d.cod && e2.ts > d.ts; })) return;
                 const tt = new Date(d.ts).getTime(), aa = String(d.a||'').toUpperCase(), dde = String(d.de||'').toUpperCase();
                 const lst = (claves[d.cod] = claves[d.cod] || []);
                 if (lst.some(function(x) { return x.a === aa && x.de === dde && Math.abs(x.t - tt) < 180000; })) return;
