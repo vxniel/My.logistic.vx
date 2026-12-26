@@ -386,6 +386,7 @@ body.locked #section-recepcion,
 body.locked #section-planificacion,
 body.locked #section-proyeccion,
 body.locked #section-picks,
+body.locked #section-elimlog,
 body.locked #section-barcode,
 body.locked #section-trazabilidad,
 body.locked #section-produccion{display:none!important}
@@ -840,6 +841,7 @@ body.locked #section-produccion{display:none!important}
         <button class="nav-dropdown-item" id="tab-creapallets" onclick="switchTab('creapallets')">🧱 Crea Pallets</button>
         <button class="nav-dropdown-item" id="tab-conteointerno" onclick="switchTab('conteointerno')">🔢 Conteo interno</button>
         <button class="nav-dropdown-item" id="tab-recepcion" onclick="switchTab('recepcion')">📥 Recepción</button>
+        <button class="nav-dropdown-item" id="tab-elimlog" onclick="switchTab('elimlog')">🗑️ Productos eliminados</button>
         <button class="nav-dropdown-item" id="tab-barcode" onclick="switchTab('barcode')">🏷️ Generar código de barra</button>
         <button class="nav-dropdown-item" id="tab-produccion" onclick="switchTab('produccion')">🏭 Producción</button>
       </div>
@@ -1999,7 +2001,7 @@ function irAAsignarNuevo(codigo) {
 
 // ── Permisos: solo estos usuarios tienen todas las funciones; el resto solo las libres ──
 const USUARIOS_COMPLETOS = ['VXNIEL','VURRA','VICTOR URRA','JCHUNG','PSEPULVEDA'];
-const TABS_LIBRES = ['buscar','modif','ubic','vcto','trazabilidad','consolidado','consec','planificacion'];   // + asistente virtual (siempre disponible)
+const TABS_LIBRES = ['buscar','modif','ubic','vcto','trazabilidad','consolidado','consec','planificacion','elimlog'];   // + asistente virtual (siempre disponible)
 function tabBloqueado(tab) {
   const u = String(window._loggedUser || '').toUpperCase();
   return !USUARIOS_COMPLETOS.includes(u) && !TABS_LIBRES.includes(tab);
@@ -2043,6 +2045,7 @@ function switchTab(tab) {
   document.getElementById('section-planificacion').style.display = tab==='planificacion' ? '' : 'none';
   document.getElementById('section-proyeccion').style.display = tab==='proyeccion' ? '' : 'none';
   document.getElementById('section-picks').style.display = tab==='picks' ? '' : 'none';
+  document.getElementById('section-elimlog').style.display = tab==='elimlog' ? '' : 'none';
   document.getElementById('section-barcode').style.display = tab==='barcode' ? '' : 'none';
   document.getElementById('section-trazabilidad').style.display = tab==='trazabilidad' ? '' : 'none';
   document.getElementById('section-produccion').style.display = tab==='produccion' ? '' : 'none';
@@ -2051,7 +2054,7 @@ function switchTab(tab) {
   document.getElementById('tab-'+tab).classList.add('active');
 
   // Marcar el grupo padre como activo si el tab elegido vive dentro de un dropdown
-  const gestionTabs = ['modif','ubic','consec','consolidado','creapallets','conteointerno','recepcion','barcode','produccion'];
+  const gestionTabs = ['modif','ubic','consec','consolidado','creapallets','conteointerno','recepcion','elimlog','barcode','produccion'];
   const reportesTabs = ['vcto','indic','turno','rotacion','mapa','trazabilidad','planificacion','proyeccion','picks'];
   document.getElementById('tab-group-gestion').classList.toggle('active', gestionTabs.includes(tab));
   document.getElementById('tab-group-reportes').classList.toggle('active', reportesTabs.includes(tab));
@@ -2073,6 +2076,7 @@ function switchTab(tab) {
   if(tab==='planificacion') { planInit(); }
   if(tab==='proyeccion') { renderProyeccion(); }
   if(tab==='picks') { renderPicks(); }
+  if(tab==='elimlog') { renderElimLog(); }
   if(tab==='barcode') { bcReset(); }
   if(tab==='trazabilidad') { trzReset(); }
   if(tab==='produccion') { prodReset(); renderProdList(); pedEntrar(); }
@@ -2150,10 +2154,39 @@ function modElimPedir() {
   const st = parseInt(p.stock) || 0;
   pkModal('🗑️ ¿Eliminar producto?', p.desc + '\nCódigo: ' + p.cod + '\nUbicación: ' + (p.ubic || '—') + '\nStock: ' + st + (st > 0 ? '  ⚠️ aún tiene stock' : '') + '\n\nSe eliminará de la app en TODAS las Zebras.', false, 'Sí, eliminar', () => { modElimOk(p.cod); return ''; });
 }
+// Registro de códigos eliminados (Firebase elim_log + copia local)
+const ELIM_KEY = 'dimerc_elim_log';
+let ELIM = {};
+try { (JSON.parse(localStorage.getItem(ELIM_KEY) || '[]') || []).forEach(x => { if (x && x.id) ELIM[x.id] = x; }); } catch(e) {}
+function elimGuardar() { try { localStorage.setItem(ELIM_KEY, JSON.stringify(Object.keys(ELIM).map(k => ELIM[k]))); } catch(e) {} }
+function elimFbListen(db) {
+  db.ref('elim_log').on('child_added', sn => { const v = sn.val(); if (!v || !v.id) return; ELIM[v.id] = v; v.sync = 1; elimGuardar(); renderElimLog(); });
+  Object.keys(ELIM).forEach(k => { if (!ELIM[k].sync) { try { db.ref('elim_log/' + k).set(Object.assign({}, ELIM[k], { sync: 1 })); } catch(e) {} } });
+}
+function renderElimLog() {
+  const box = document.getElementById('elim-registro'); if (!box) return;
+  const l = Object.keys(ELIM).map(k => ELIM[k]).sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
+  const f = t => { try { return new Date(t).toLocaleString('es-CL'); } catch(e) { return ''; } };
+  box.innerHTML = '<div class="mod-step-label">🗑️ Registro de códigos eliminados (' + l.length + ')</div>'
+    + (l.length ? '<div style="max-height:320px;overflow:auto;margin-top:8px">' + l.map(x => '<div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12px"><b style="color:#f85149">' + recEsc(x.cod) + '</b> · ' + recEsc(x.desc) + '<br><span style="color:#8b949e">📍 ' + recEsc(x.ub || '—') + ' · stock ' + recEsc(x.stock == null ? '—' : x.stock) + '<br>👤 ' + recEsc(x.user) + ' · ' + recEsc(f(x.ts)) + '</span></div>').join('') + '</div>'
+      + '<button type="button" class="mod-back-btn" style="margin-top:6px" onclick="exportarElim()">📊 Exportar Excel</button>'
+      : '<div style="font-size:12px;color:#8b949e;margin-top:6px">Aún no se ha eliminado ningún producto.</div>');
+}
+function exportarElim() {
+  const l = Object.keys(ELIM).map(k => ELIM[k]).sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
+  if (!l.length) return;
+  const rows = l.map(x => ({ Código: x.cod, Descripción: x.desc, Ubicación: x.ub, Stock: x.stock, Usuario: x.user, Fecha: new Date(x.ts).toLocaleString('es-CL') }));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Eliminados'); XLSX.writeFile(wb, 'Codigos_eliminados.xlsx');
+}
 function modElimOk(cod) {
   const p = DATA.find(d => d.cod === cod); if (!p) return;
   const user = String(window._loggedUser || '').toUpperCase() || '—', desc = p.desc, ub = p.ubic || '—';
   window.encolarCambio(cod, desc, ub, '—', user, 'elim', null);
+  try {
+    const ts = getOfficialNow().toISOString(), id = ts.replace(/[-:.]/g, '').slice(0, 15) + '_' + cod;
+    ELIM[id] = { id: id, cod: cod, desc: desc, ub: ub, stock: parseInt(p.stock) || 0, user: user, ts: ts }; elimGuardar();
+    if (window._db) { ELIM[id].sync = 1; window._db.ref('elim_log/' + id).set(ELIM[id]); elimGuardar(); }
+  } catch(e) {}
   aplicarElim(cod);
   try {
     const hist = JSON.parse(localStorage.getItem('dimerc_hist') || '[]');
@@ -3550,6 +3583,8 @@ function nuevoProductoSave() {
 </div><!-- /section-proyeccion -->
 
 <!-- ===== SECCIÓN PICKING (registro desde el script del ERP) ===== -->
+<div id="section-elimlog" style="display:none"><div class="mod-wrap"><div class="mod-card" id="elim-registro"></div></div></div>
+
 <div id="section-picks" style="display:none">
   <div class="mod-wrap">
     <div class="mod-card">
@@ -6009,6 +6044,7 @@ function _setupFirebase() {
 
   try { if (typeof planFbListen === 'function') planFbListen(db); } catch(e) { console.error('planificación: listener', e); }
   try { if (typeof pickFbListen === 'function') pickFbListen(db); } catch(e) { console.error('picks: listener', e); }
+  try { if (typeof elimFbListen === 'function') elimFbListen(db); } catch(e) { console.error('eliminados: listener', e); }
   try { if (typeof recFbListen === 'function') recFbListen(db); } catch(e) { console.error('recepción: listener', e); }
 
   // ── Escuchar estado_stock en tiempo real para TODOS los productos ──

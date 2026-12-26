@@ -386,6 +386,7 @@ body.locked #section-recepcion,
 body.locked #section-planificacion,
 body.locked #section-proyeccion,
 body.locked #section-picks,
+body.locked #section-elimlog,
 body.locked #section-barcode,
 body.locked #section-trazabilidad,
 body.locked #section-produccion{display:none!important}
@@ -779,6 +780,7 @@ body.locked #section-produccion{display:none!important}
         <button class="nav-dropdown-item" id="tab-creapallets" onclick="switchTab('creapallets')">🧱 Crea Pallets</button>
         <button class="nav-dropdown-item" id="tab-conteointerno" onclick="switchTab('conteointerno')">🔢 Conteo interno</button>
         <button class="nav-dropdown-item" id="tab-recepcion" onclick="switchTab('recepcion')">📥 Recepción</button>
+        <button class="nav-dropdown-item" id="tab-elimlog" onclick="switchTab('elimlog')">🗑️ Productos eliminados</button>
         <button class="nav-dropdown-item" id="tab-barcode" onclick="switchTab('barcode')">🏷️ Generar código de barra</button>
         <button class="nav-dropdown-item" id="tab-produccion" onclick="switchTab('produccion')">🏭 Producción</button>
       </div>
@@ -1405,7 +1407,7 @@ body.locked #section-produccion{display:none!important}
   </div>
 </div><!-- /section-modif -->
 
-<script src="app-2.6123b7fc.js"></script>
+<script src="app-2.5700f146.js"></script>
 
 
 
@@ -1859,6 +1861,8 @@ body.locked #section-produccion{display:none!important}
 </div><!-- /section-proyeccion -->
 
 <!-- ===== SECCIÓN PICKING (registro desde el script del ERP) ===== -->
+<div id="section-elimlog" style="display:none"><div class="mod-wrap"><div class="mod-card" id="elim-registro"></div></div></div>
+
 <div id="section-picks" style="display:none">
   <div class="mod-wrap">
     <div class="mod-card">
@@ -2525,7 +2529,7 @@ body.locked #section-produccion{display:none!important}
   </div>
 </div><!-- /section-produccion -->
 
-<script src="app-3.87d5ad3d.js"></script>
+<script src="app-3.0633c175.js"></script>
 
 <!-- ═══════════ ASISTENTE DE VOZ (buscador por voz) ═══════════ -->
 <style>
