@@ -8722,9 +8722,14 @@ function pkRegulDatos() {
   });
   return Object.keys(g).map(k => g[k]).sort((a, b) => b.n - a.n);
 }
+function pkCandidatos(ub) {
+  const u = String(ub || '').replace(/\s+/g, '').toUpperCase(), seen = {}, l = [];
+  DATA.forEach(d => { if (!seen[d.cod] && (d.ubic || '').split(',').some(x => x.trim().toUpperCase() === u)) { seen[d.cod] = 1; l.push(d.cod + ' ' + d.desc); } });
+  return l.join('\n');
+}
 function exportarRegul() {
   const l = pkRegulDatos(); if (!l.length) return;
-  const rows = l.map(o => ({ 'Código ERP': o.cod, Picks: o.n, Unidades: o.un, Ubicaciones: Object.keys(o.ubs).join(' | '), Usuarios: Object.keys(o.users).join(', '), 'Último pick': new Date(o.ult).toLocaleString('es-CL'), 'Código app (completar)': '' }));
+  const rows = l.map(o => ({ 'Código ERP': o.cod, Picks: o.n, Unidades: o.un, Ubicaciones: Object.keys(o.ubs).join(' | '), Usuarios: Object.keys(o.users).join(', '), 'Último pick': new Date(o.ult).toLocaleString('es-CL'), 'Código app (completar)': '', 'Candidatos en esa ubicación': pkCandidatos(Object.keys(o.ubs)[0]) }));
   const det = [];
   Object.keys(PICKS).forEach(id => { const r = PICKS[id]; if (r && !r.und && r.ap === 'sin_prod') det.push({ 'Código ERP': r.cod, Ubicación: r.ub, Unidades: parseFloat(r.cant) || 0, Usuario: pkNorm(r.user) || '—', Fecha: new Date(r.ts).toLocaleString('es-CL') }); });
   det.sort((a, b) => String(a['Código ERP']).localeCompare(String(b['Código ERP'])));
@@ -8733,12 +8738,35 @@ function exportarRegul() {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(det), 'Detalle de picks');
   XLSX.writeFile(wb, 'Codigos_por_regularizar_' + getOfficialNow().toISOString().slice(0, 10) + '.xlsx');
 }
+function importarRegul(inp) {
+  const f = inp.files && inp.files[0]; if (!f) return;
+  const fr = new FileReader();
+  fr.onload = () => {
+    try {
+      const wb = XLSX.read(new Uint8Array(fr.result), { type: 'array' });
+      const ws = wb.Sheets['Por regularizar'] || wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      let ok = 0, mal = [];
+      rows.forEach(x => {
+        const erp = String(x['Código ERP'] || '').trim(), v = String(x['Código app (completar)'] || '').trim();
+        if (!erp || !v) return;
+        const m = v.match(/^\s*(\d{4,})/), q = m ? m[1] : v;
+        const pr = DATA.find(d => d.cod === q) || DATA.find(d => (d.barras || []).indexOf(q) >= 0);
+        if (pr) { pkAliasSet(erp, pr.cod); ok++; } else mal.push(erp + ' → ' + v);
+      });
+      inp.value = '';
+      _pkRepro = false; setTimeout(pickReprocesar, 500); setTimeout(renderPicks, 1200);
+      pkModal('📥 Importar enlaces', ok + ' códigos enlazados. Sus picks se descuentan del stock en unos segundos.' + (mal.length ? '\n\nNo se reconocieron (' + mal.length + '):\n' + mal.slice(0, 15).join('\n') : ''), false, 'Entendido', () => '');
+    } catch (e) { pkModal('📥 Importar enlaces', 'No pude leer el archivo: ' + e.message, false, 'Cerrar', () => ''); }
+  };
+  fr.readAsArrayBuffer(f);
+}
 function renderPicksRegul() {
   const box = document.getElementById('pk-regul'); if (!box) return;
   const l = pkRegulDatos();
   if (!l.length) { box.innerHTML = ''; return; }
   const tn = l.reduce((a, o) => a + o.n, 0);
-  box.innerHTML = '<div class="mod-card" style="margin-top:10px;border-color:#9e6a03"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="mod-step-label" style="color:#d29922">⚠️ Códigos por regularizar (' + l.length + ')</div><button type="button" class="mod-back-btn" onclick="exportarRegul()">📊 Excel</button></div>'
+  box.innerHTML = '<div class="mod-card" style="margin-top:10px;border-color:#9e6a03"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="mod-step-label" style="color:#d29922">⚠️ Códigos por regularizar (' + l.length + ')</div><div style="display:flex;gap:6px"><button type="button" class="mod-back-btn" onclick="exportarRegul()">📊 Excel</button><label class="mod-back-btn" style="cursor:pointer">📥 Importar<input type="file" accept=".xlsx,.xls" style="display:none" onchange="importarRegul(this)"></label></div></div>'
     + '<div style="font-size:12px;color:#8b949e;margin:4px 0 6px">La app no reconoce estos códigos del ERP (' + tn + ' picks sin descontar). Enlázalos una vez con su código de la app y se descuentan todos sus picks.</div>'
     + '<div style="max-height:360px;overflow:auto">' + l.map(o => '<div style="padding:8px 0;border-top:1px solid #21262d;font-size:12px"><div style="display:flex;justify-content:space-between;gap:6px"><b style="color:#f0b429;font-size:14px">' + recEsc(o.cod) + '</b><span>' + o.n + (o.n === 1 ? ' pick' : ' picks') + ' · ' + o.un.toLocaleString('es-CL') + ' un</span></div>'
       + '<div style="color:#8b949e">📍 ' + Object.keys(o.ubs).slice(0, 3).map(recEsc).join(' · ') + (Object.keys(o.ubs).length > 3 ? ' +' + (Object.keys(o.ubs).length - 3) : '') + '<br>👤 ' + Object.keys(o.users).map(recEsc).join(', ') + ' · último ' + recEsc(recHora(o.ult)) + '</div>'
