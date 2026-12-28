@@ -3597,6 +3597,7 @@ function nuevoProductoSave() {
       <div id="pk-info" class="mod-step-desc" style="margin-top:8px"></div>
     </div>
     <div id="pk-dash"></div>
+    <div id="pk-regul"></div>
     <div id="pk-top"></div>
   </div>
 </div><!-- /section-picks -->
@@ -8711,8 +8712,27 @@ function pkUbTxt(c, set) {
   if (!l.length) return 'sin ubicación en la app';
   return recEsc(l.slice(0, 3).join(', ')) + (l.length > 3 ? ' +' + (l.length - 3) : '');
 }
+// Códigos que el ERP pickeó y la app no reconoce: se resumen por código (aunque se repitan) para enlazarlos una sola vez
+function renderPicksRegul() {
+  const box = document.getElementById('pk-regul'); if (!box) return;
+  const g = {};
+  Object.keys(PICKS).forEach(id => {
+    const r = PICKS[id]; if (!r || r.und || r.ap !== 'sin_prod') return;
+    const o = g[r.cod] || (g[r.cod] = { cod: r.cod, n: 0, un: 0, ubs: {}, users: {}, ult: '', id: r.id });
+    o.n++; o.un += parseFloat(r.cant) || 0; o.ubs[r.ub] = 1; o.users[pkNorm(r.user) || '—'] = 1; if (r.ts > o.ult) { o.ult = r.ts; o.id = r.id; }
+  });
+  const l = Object.keys(g).map(k => g[k]).sort((a, b) => b.n - a.n);
+  if (!l.length) { box.innerHTML = ''; return; }
+  const tn = l.reduce((a, o) => a + o.n, 0);
+  box.innerHTML = '<div class="mod-card" style="margin-top:10px;border-color:#9e6a03"><div class="mod-step-label" style="color:#d29922">⚠️ Códigos por regularizar (' + l.length + ')</div>'
+    + '<div style="font-size:12px;color:#8b949e;margin:4px 0 6px">La app no reconoce estos códigos del ERP (' + tn + ' picks sin descontar). Enlázalos una vez con su código de la app y se descuentan todos sus picks.</div>'
+    + '<div style="max-height:360px;overflow:auto">' + l.map(o => '<div style="padding:8px 0;border-top:1px solid #21262d;font-size:12px"><div style="display:flex;justify-content:space-between;gap:6px"><b style="color:#f0b429;font-size:14px">' + recEsc(o.cod) + '</b><span>' + o.n + (o.n === 1 ? ' pick' : ' picks') + ' · ' + o.un.toLocaleString('es-CL') + ' un</span></div>'
+      + '<div style="color:#8b949e">📍 ' + Object.keys(o.ubs).slice(0, 3).map(recEsc).join(' · ') + (Object.keys(o.ubs).length > 3 ? ' +' + (Object.keys(o.ubs).length - 3) : '') + '<br>👤 ' + Object.keys(o.users).map(recEsc).join(', ') + ' · último ' + recEsc(recHora(o.ult)) + '</div>'
+      + '<button type="button" class="mod-back-btn" style="margin-top:6px" onclick="pkVincular(\'' + recEsc(o.id) + '\')">🔗 Vincular</button></div>').join('') + '</div></div>';
+}
 function renderPicks() {
   const dash = document.getElementById('pk-dash'); if (!dash) return;
+  try { renderPicksRegul(); } catch (e) { console.error('picks regul', e); }
   try { renderPicksTop(); } catch (e) { console.error('picks top', e); }
   const lista = pkLista(), st = pkStats(lista), vivos = lista.filter(r => !r.und), rg = pkRango()[2];
   document.getElementById('pk-info').textContent = vivos.length + ' picks ' + (rg === 'hoy' || rg === 'ayer' ? rg : 'en ' + rg) + (lista.length > vivos.length ? ' (' + (lista.length - vivos.length) + ' deshechos)' : '');
@@ -8732,7 +8752,7 @@ function renderPicks() {
   });
   h += '</div>';
   h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">🧾 Últimos picks</div><div style="max-height:420px;overflow:auto;margin-top:6px">';
-  lista.slice().reverse().slice(0, 60).forEach(r => {
+  lista.filter(r => r.ap !== 'sin_prod' || r.und).reverse().slice(0, 60).forEach(r => {
     const p = pkResolverCod(r.rc || r.cod, r.ub), est = r.und ? '↩ deshecho' : (r.ap === 'sin_prod' ? '⚠️ producto no está en la app <a href="#" onclick="pkVincular(\'' + recEsc(r.id) + '\');return false" style="color:#58a6ff">🔗 vincular</a>' : (r.ap === 'sin_cant' || !r.cant ? '⚠️ sin cantidad' : (r.ap ? '−' + (r.apl != null ? r.apl : r.cant) + ' un · stock ' + (r.stk != null ? r.stk : '') : '⏳ pendiente')));
     h += '<div style="padding:7px 0;border-bottom:1px solid #21262d;font-size:12px;' + (r.und ? 'opacity:.5' : '') + '"><div style="display:flex;justify-content:space-between;gap:6px"><span>' + recHora(r.ts) + ' · <b>' + recEsc(pkNorm(r.user) || 'SIN IDENTIFICAR') + '</b></span><span style="color:#8b949e">' + est + '</span></div>'
       + '<div>' + recEsc(p ? p.cod : r.cod) + ' ' + recEsc(p ? p.desc.slice(0, 34) : '') + '</div><div style="color:#8b949e">' + recEsc(r.ub) + ' · ' + (r.cant || '?') + ' un' + (r.bulto ? ' · bulto terminado' : '') + (r.und ? '' : ' <a href="#" onclick="pickDeshacer(\'' + recEsc(r.id) + '\');return false" style="color:#f0883e;margin-left:8px">↩ deshacer</a>') + '</div></div>';
