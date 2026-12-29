@@ -2972,6 +2972,7 @@ function sincronizarAhora(btn) {
   const fin = function(r) {
     if (btn) { btn.disabled = false; btn.textContent = t0; }
     try { renderModHistory(); } catch(e) {}
+    try { if (document.getElementById('section-indic').style.display !== 'none') renderIndicadores(); } catch(e) {}
     alert(r ? ('Sincronizado.\nEnviados a la base: ' + r.enviados + '\nRecibidos de la base: ' + r.recibidos + '\nPendientes por enviar: ' + r.pendientes + (r.extra ? '\n\nSubido desde esta Zebra:\n• Recepciones: ' + r.extra.recep + '\n• Productos enlazados: ' + r.extra.enl + '\n• Códigos ERP enlazados: ' + r.extra.alias + '\n• Totales del día: ' + r.extra.tot + '\n• Eliminados: ' + r.extra.elim : '')) : 'Sin conexión con la base: no se pudo sincronizar. Los cambios quedan guardados y se enviarán solos al volver la señal.');
   };
   if (!window.sincronizarHistorial) { fin(null); return; }
@@ -3425,6 +3426,7 @@ function nuevoProductoSave() {
     <div class="mod-card">
       <div class="mod-step-label">📊 Indicadores — Inventario</div>
       <div class="mod-step-desc" id="indic-fecha">Fecha de balanceo: —</div>
+      <button class="mod-back-btn" style="margin:8px 0 0" onclick="sincronizarAhora(this)">🔄 Sincronizar ahora</button>
     </div>
 
     <div class="mod-card" style="margin-top:10px">
