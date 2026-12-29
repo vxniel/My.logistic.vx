@@ -8772,7 +8772,9 @@ function renderPicksRegul() {
       + '<button type="button" class="mod-back-btn" style="margin-top:6px" onclick="pkVincular(\'' + recEsc(o.id) + '\')">🔗 Vincular</button></div>').join('') + '</div></div>';
 }
 /* ===== Panel de picking: filtros, indicadores, calendario, personas y productos que más salen ===== */
-let PK_UI = { modo: 'hoy', a: '', b: '', mes: '', persona: '', met: 'uni' };
+let PK_UI = { modo: 'hoy', a: '', b: '', mes: '', persona: '', met: 'uni', piso: '' };
+function pkPisoR(r) { return String(r.zona || String(r.ub || '').split('-')[0]).toUpperCase(); }
+function pkPisoSet(z) { PK_UI.piso = (PK_UI.piso === z) ? '' : z; renderPicks(); }
 const PK_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 function pkHoy() { return getOfficialNow().toISOString().slice(0, 10); }
 function pkDiaMas(d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
@@ -8790,7 +8792,7 @@ function pkRango() {
 function pkNomR(r) { return pkNorm(r.user) || 'SIN IDENTIFICAR'; }
 function pkLista() {
   const [a, b] = pkRango();
-  return Object.keys(PICKS).map(k => PICKS[k]).filter(r => r.dia >= a && r.dia <= b && (!PK_UI.persona || pkNomR(r) === PK_UI.persona)).sort((x, y) => (x.ts < y.ts ? -1 : 1));
+  return Object.keys(PICKS).map(k => PICKS[k]).filter(r => r.dia >= a && r.dia <= b && (!PK_UI.persona || pkNomR(r) === PK_UI.persona) && (!PK_UI.piso || pkPisoR(r) === PK_UI.piso)).sort((x, y) => (x.ts < y.ts ? -1 : 1));
 }
 function pkSet(m) { PK_UI.modo = m; PK_UI.mes = ''; if (m === 'cal' && !PK_UI.a) { PK_UI.a = PK_UI.b = pkHoy(); } renderPicks(); }
 function pkCalTap(d) {
@@ -8826,7 +8828,8 @@ function renderPicks() {
   if (head) head.innerHTML = '<div class="mod-card"><div style="display:flex;justify-content:space-between;align-items:center"><div class="mod-step-label">🛒 Panel de picking</div><button class="jaula-btn" onclick="exportarPicks()">📥 Excel</button></div>'
     + '<div class="mod-step-desc">Cada pick que hace el script en la Zebra queda aquí y se descuenta del stock de la ubicación pickeada.</div>'
     + '<div style="margin-top:10px">' + chip(PK_UI.modo === 'hoy', 'Hoy', "pkSet('hoy')") + chip(PK_UI.modo === 'ayer', 'Ayer', "pkSet('ayer')") + chip(PK_UI.modo === '7', '7 días', "pkSet('7')") + chip(PK_UI.modo === '30', '30 días', "pkSet('30')") + chip(PK_UI.modo === 'mes', 'Este mes', "pkSet('mes')") + chip(PK_UI.modo === 'cal', '📅 ' + (PK_UI.modo === 'cal' ? rg[2] : 'Calendario'), "pkSet('cal')") + '</div>'
-    + '<div style="font-size:12px;color:#8b949e">Mostrando <b style="color:#e6edf3">' + recEsc(rg[2]) + '</b>' + (PK_UI.persona ? ' · 👤 <b style="color:#58a6ff">' + recEsc(PK_UI.persona) + '</b> <a href="#" onclick="pkPersonaSet(\'\');return false" style="color:#f85149">✕ quitar</a>' : '') + (lista.length > vivos.length ? ' · ' + (lista.length - vivos.length) + ' deshechos' : '') + '</div></div>';
+    + '<div style="margin-bottom:2px;font-size:11px;color:#8b949e">Piso</div><div>' + chip(!PK_UI.piso, 'Todos', "pkPisoSet('')") + chip(PK_UI.piso === 'F', 'F', "pkPisoSet('F')") + chip(PK_UI.piso === 'FV', 'FV', "pkPisoSet('FV')") + chip(PK_UI.piso === 'PB', 'PB', "pkPisoSet('PB')") + '</div>'
+    + '<div style="font-size:12px;color:#8b949e">Mostrando <b style="color:#e6edf3">' + recEsc(rg[2]) + '</b>' + (PK_UI.piso ? ' · piso <b style="color:#d29922">' + PK_UI.piso + '</b>' : '') + (PK_UI.persona ? ' · 👤 <b style="color:#58a6ff">' + recEsc(PK_UI.persona) + '</b> <a href="#" onclick="pkPersonaSet(\'\');return false" style="color:#f85149">✕ quitar</a>' : '') + (lista.length > vivos.length ? ' · ' + (lista.length - vivos.length) + ' deshechos' : '') + '</div></div>';
   // ── indicadores
   const tot = vivos.reduce((a, r) => a + (parseFloat(r.cant) || 0), 0), dxp = {};
   vivos.forEach(r => { dxp[r.dia] = (dxp[r.dia] || 0) + 1; });
@@ -8841,8 +8844,8 @@ function renderPicks() {
     + kpi(fmt(vivos.length / nd, 1), 'PICKS POR DÍA (PROMEDIO)', '#0a3a3a', '#12807f', '#39c5bb') + kpi(pico ? pkFTxt(pico) + ' · ' + dxp[pico] : '—', 'DÍA CON MÁS PICKS', '#4d1220', '#b42340', '#f85149') + '</div>';
   // ── calendario
   const dc = {}, hasDet = {};
-  Object.keys(PICKS).forEach(k => { const r = PICKS[k]; if (!r || r.und || !r.dia || (PK_UI.persona && pkNomR(r) !== PK_UI.persona)) return; dc[r.dia] = (dc[r.dia] || 0) + 1; hasDet[r.dia] = 1; });
-  if (!PK_UI.persona) Object.keys(PK_TOTAL).forEach(c => { const dd = PK_TOTAL[c] && PK_TOTAL[c].dias; if (!dd) return; Object.keys(dd).forEach(k => { const d = k.slice(0, 4) + '-' + k.slice(4, 6) + '-' + k.slice(6, 8); if (hasDet[d]) return; dc[d] = (dc[d] || 0) + dd[k]; }); });
+  Object.keys(PICKS).forEach(k => { const r = PICKS[k]; if (!r || r.und || !r.dia || (PK_UI.persona && pkNomR(r) !== PK_UI.persona) || (PK_UI.piso && pkPisoR(r) !== PK_UI.piso)) return; dc[r.dia] = (dc[r.dia] || 0) + 1; hasDet[r.dia] = 1; });
+  if (!PK_UI.persona && !PK_UI.piso) Object.keys(PK_TOTAL).forEach(c => { const dd = PK_TOTAL[c] && PK_TOTAL[c].dias; if (!dd) return; Object.keys(dd).forEach(k => { const d = k.slice(0, 4) + '-' + k.slice(4, 6) + '-' + k.slice(6, 8); if (hasDet[d]) return; dc[d] = (dc[d] || 0) + dd[k]; }); });
   const mes = PK_UI.mes || rg[1].slice(0, 7), y0 = +mes.slice(0, 4), m0 = +mes.slice(5, 7) - 1, dm = new Date(Date.UTC(y0, m0 + 1, 0)).getUTCDate(), off = (new Date(Date.UTC(y0, m0, 1)).getUTCDay() + 6) % 7;
   let mxm = 1, tm = 0, dact = 0; for (let d = 1; d <= dm; d++) { const c = dc[mes + '-' + ('0' + d).slice(-2)] || 0; if (c > mxm) mxm = c; tm += c; if (c) dact++; }
   let cal = '<div class="mod-card" style="margin-top:2px"><div style="display:flex;justify-content:space-between;align-items:center"><button class="jaula-btn" onclick="pkMesNav(-1)" style="padding:6px 12px">◀</button><div class="mod-step-label" style="margin:0">📅 ' + PK_MESES[m0] + ' ' + y0 + '</div><button class="jaula-btn" onclick="pkMesNav(1)" style="padding:6px 12px">▶</button></div>'
@@ -8853,7 +8856,7 @@ function renderPicks() {
     const ds = mes + '-' + ('0' + d).slice(-2), c = dc[ds] || 0, fut = ds > hoy, sel = ds >= rg[0] && ds <= rg[1] && PK_UI.modo !== 'x';
     cal += '<td ' + (fut ? '' : 'onclick="pkCalTap(\'' + ds + '\')"') + ' style="text-align:center;padding:5px 0;border-radius:6px;background:' + (c ? 'rgba(35,134,54,' + (0.18 + 0.72 * c / mxm).toFixed(2) + ')' : '#0d1117') + ';border:' + (sel ? '2px solid #58a6ff' : (ds === hoy ? '1px solid #8b949e' : '1px solid #21262d')) + ';' + (fut ? 'opacity:.35' : '') + '"><div style="font-size:13px;color:#e6edf3;font-weight:' + (ds === hoy ? '800' : '500') + '">' + d + '</div><div style="font-size:10px;color:#c9d1d9">' + (c || '·') + '</div></td>';
   }
-  cal += '</tr></table><div style="font-size:11px;color:#8b949e;margin-top:6px">Toca un día para verlo; toca otro para ver un rango. Número = picks del día · más verde = más movimiento.<br><b style="color:#c9d1d9">' + fmt(tm) + '</b> picks en el mes · ' + dact + ' días con actividad' + (PK_UI.persona ? ' (solo ' + recEsc(PK_UI.persona) + ')' : '') + '. El detalle (personas y productos) se guarda ~35 días.</div></div>';
+  cal += '</tr></table><div style="font-size:11px;color:#8b949e;margin-top:6px">Toca un día para verlo; toca otro para ver un rango. Número = picks del día · más verde = más movimiento.<br><b style="color:#c9d1d9">' + fmt(tm) + '</b> picks en el mes · ' + dact + ' días con actividad' + (PK_UI.persona ? ' (solo ' + recEsc(PK_UI.persona) + ')' : '') + (PK_UI.piso ? ' (piso ' + PK_UI.piso + ')' : '') + '. El detalle (personas y productos) se guarda ~35 días.</div></div>';
   h += cal;
   // ── flujo (por hora si es un día, por día si es un rango)
   const un = rg[0] === rg[1];
@@ -8886,7 +8889,7 @@ function renderPicks() {
   const tk = prods.reduce((a, o) => a + kf(o), 0) || 1;
   let acc = 0, p80 = 0; prods.forEach((o, i) => { acc += kf(o); o.acc = acc / tk; if (!p80 && o.acc >= 0.8) p80 = i + 1; });
   const btn = (act, txt, fn) => '<button type="button" onclick="' + fn + '" class="jaula-btn" style="flex:1;padding:7px 4px;font-size:12px;' + (act ? 'background:#1f6feb;color:#fff;border-color:#1f6feb' : '') + '">' + txt + '</button>';
-  h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">📦 Productos que más salen</div><div class="mod-step-desc">' + recEsc(rg[2]) + (PK_UI.persona ? ' · ' + recEsc(PK_UI.persona) : '') + '</div>'
+  h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">📦 Productos que más salen</div><div class="mod-step-desc">' + recEsc(rg[2]) + (PK_UI.persona ? ' · ' + recEsc(PK_UI.persona) : '') + (PK_UI.piso ? ' · piso ' + PK_UI.piso : '') + '</div>'
     + '<div style="display:flex;margin-top:8px">' + btn(met === 'uni', 'Por unidades', "pkMetSet('uni')") + '<span style="width:6px"></span>' + btn(met === 'n', 'Por veces pickeado', "pkMetSet('n')") + '</div>';
   if (!prods.length) h += '<div style="color:#8b949e;padding:8px 0">Aún no hay picks en este período.</div>';
   else {
