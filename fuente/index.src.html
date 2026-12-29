@@ -8416,19 +8416,33 @@ function proySerie() {
 }
 function proyMed(a) { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
 function proyQ(a, q) { const s = a.slice().sort((x, y) => x - y); if (!s.length) return 0; const i = (s.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i); return s[lo] + (s[hi] - s[lo]) * (i - lo); }
-function proyPred(hist, fecha) {
+function proyPred(hist, fecha, notas) {
   if (hist.length < 5) return null;
+  // Con las notas del día (pedidos ya ingresados) el total sale de la relación bultos/nota reciente: es lo más preciso (error típico ~17%)
+  if (notas > 0) {
+    const r40 = hist.slice(-40).filter(x => x.n > 0);
+    if (r40.length >= 5) {
+      const t = notas * proyMed(r40.map(x => x.t / x.n)), c = Math.min(t, notas * proyMed(r40.map(x => x.c / x.n)));
+      return { t: t, v: t - c, c: c, n: notas, modo: 'notas' };
+    }
+  }
   const rec = hist.slice(-15), base = proyMed(rec.map(x => x.t)), wd = fecha.getDay();
   const mismos = hist.filter(x => x.d.getDay() === wd).map(x => x.t), medAll = proyMed(hist.map(x => x.t));
   let f = 1;
   if (mismos.length && medAll) { f = Math.max(0.7, Math.min(1.3, proyMed(mismos) / medAll)); f = 1 + (f - 1) * mismos.length / (mismos.length + 3); }
   const sh = rec.reduce((s, x) => s + x.v, 0) / (rec.reduce((s, x) => s + x.t, 0) || 1);
-  return { t: base * f, f: f, base: base, v: base * f * sh, c: base * f * (1 - sh), n: proyMed(rec.map(x => x.n)) * (1 + (f - 1) / 2) };
+  return { t: base * f, f: f, base: base, v: base * f * sh, c: base * f * (1 - sh), n: proyMed(rec.map(x => x.n)) * (1 + (f - 1) / 2), modo: 'hist' };
 }
-function proyModelo(serie) {
+function proyModelo(serie, conNotas) {
   const rat = [];
-  for (let i = 10; i < serie.length; i++) { const p = proyPred(serie.slice(0, i), serie[i].d); if (p && p.t > 0) rat.push(serie[i].t / p.t); }
+  for (let i = 10; i < serie.length; i++) { const p = proyPred(serie.slice(0, i), serie[i].d, conNotas ? serie[i].n : 0); if (p && p.t > 0) rat.push(serie[i].t / p.t); }
   return { lo: rat.length >= 8 ? Math.min(1, proyQ(rat, 0.2)) : 0.6, hi: rat.length >= 8 ? Math.max(1, proyQ(rat, 0.8)) : 1.5, err: rat.length ? proyMed(rat.map(r => Math.abs(r - 1))) : null, n: rat.length };
+}
+function proyNotasHoy() { try { const o = JSON.parse(localStorage.getItem('dimerc_proy_notas') || '{}'); return o.k === proyKey(new Date()) ? (+o.n || 0) : 0; } catch(e) { return 0; } }
+function proyNotasSet(quitar) {
+  const v = quitar ? 0 : Math.round(+(document.getElementById('proy-notas') || {}).value || 0);
+  try { localStorage.setItem('dimerc_proy_notas', JSON.stringify({ k: proyKey(new Date()), n: v })); } catch(e) {}
+  renderProyeccion();
 }
 function proyProxDias(desde, n) { const r = []; const d = new Date(desde.getFullYear(), desde.getMonth(), desde.getDate()); while (r.length < n) { if (proyHabil(d)) r.push(new Date(d)); d.setDate(d.getDate() + 1); } return r; }
 function proyTile(tit, val, sub, col) {
@@ -8461,12 +8475,13 @@ function renderProyeccion() {
   const box = document.getElementById('proy-hoy'), dash = document.getElementById('proy-dash');
   const hist = ser.filter(x => x.d < new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()));
   if (hist.length < 5) { box.innerHTML = '<div style="font-size:12px;color:#8b949e">Se necesitan al menos 5 días con Totales del Día registrados para proyectar (hay ' + hist.length + ').</div>'; dash.innerHTML = ''; return; }
-  const mod = proyModelo(hist), habil = proyHabil(hoy), fObj = habil ? new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) : proyProxDias(hoy, 1)[0];
-  const pr = proyPred(hist, fObj), lo = pr.t * mod.lo, hi = pr.t * mod.hi;
+  const notasHoy = proyNotasHoy(), mod = proyModelo(hist, notasHoy > 0), habil = proyHabil(hoy), fObj = habil ? new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) : proyProxDias(hoy, 1)[0];
+  const pr = proyPred(hist, fObj, habil ? notasHoy : 0), lo = pr.t * mod.lo, hi = pr.t * mod.hi;
   let h = '';
   if (!habil) h += '<div style="font-size:12px;color:#d29922;margin-bottom:8px">Hoy no es día hábil (' + (hoy.getDay() % 6 === 0 ? 'fin de semana' : 'feriado') + '). Se proyecta el próximo día hábil: <b>' + PROY_DIAS[fObj.getDay()] + ' ' + proyKey(fObj).slice(0, 5) + '</b>.</div>';
   h += '<div style="display:flex;flex-wrap:wrap;margin:0 -4px">' + proyTile(habil ? 'Bultos esperados hoy' : 'Bultos esperados', '≈ ' + proyNum(pr.t), 'rango probable ' + proyNum(lo) + ' – ' + proyNum(hi), PROY_COL.p) +
-    proyTile('Volumen', '≈ ' + proyNum(pr.v), 'Conveyor ≈ ' + proyNum(pr.c), PROY_COL.v) + proyTile('Notas', '≈ ' + proyNum(pr.n), 'pedidos del día', '#d29922') + '</div>';
+    proyTile('Volumen', '≈ ' + proyNum(pr.v), 'Conveyor ≈ ' + proyNum(pr.c), PROY_COL.v) + proyTile('Notas', (pr.modo === 'notas' ? '' : '≈ ') + proyNum(pr.n), pr.modo === 'notas' ? 'ingresadas hoy' : 'pedidos del día (estimado)', '#d29922') + '</div>' +
+    '<div style="margin-top:6px;padding:10px;border-radius:10px;background:#0d1117;border:1px solid #30363d"><div style="font-size:12px;color:#e6edf3;margin-bottom:6px">📝 <b>Notas de hoy</b> (pedidos ya cargados): con este dato la proyección acierta mucho más</div><input id="proy-notas" type="number" inputmode="numeric" placeholder="Ej: 65" value="' + (notasHoy || '') + '" style="width:90px;padding:8px;border-radius:8px;border:1px solid #30363d;background:#010409;color:#fff;font-size:16px"/> <button type="button" class="mod-back-btn" style="margin:0 0 0 6px" onclick="proyNotasSet()">Proyectar</button>' + (notasHoy ? ' <button type="button" class="mod-back-btn" style="margin:0 0 0 6px" onclick="proyNotasSet(true)">Quitar</button>' : '') + '</div>';
   if (habil && real) { const dif = real.t - pr.t; h += '<div style="font-size:12px;margin-top:2px;padding:8px;border-radius:8px;background:#0d1117;border:1px solid #30363d">✅ <b>Registrado hoy: ' + proyNum(real.t) + ' bultos</b> (' + proyNum(real.v) + ' volumen + ' + proyNum(real.c) + ' conveyor · ' + real.n + ' notas) · ' + (dif >= 0 ? '+' : '') + proyNum(dif) + ' (' + (dif >= 0 ? '+' : '') + Math.round(100 * dif / pr.t) + '%) vs. lo proyectado.</div>'; }
   else if (habil) h += '<div style="font-size:12px;color:#8b949e;margin-top:2px">Aún no hay Totales del Día registrados hoy.</div>';
   let plan = []; try { plan = JSON.parse(localStorage.getItem('dimerc_plan_personal') || '[]').filter(x => x.fecha === fObj.getFullYear() + '-' + ('0' + (fObj.getMonth() + 1)).slice(-2) + '-' + ('0' + fObj.getDate()).slice(-2) && x.tarea === 'Picking'); } catch(e) {}
@@ -8488,9 +8503,9 @@ function renderProyeccion() {
   d += '<div class="mod-card"><div class="mod-step-label">Promedio por mes</div><div style="margin-top:10px">' + proyHBarras(Object.keys(meses).sort().map(k => ({ lab: new Date(+k.slice(0, 4), +k.slice(5) - 1, 1).toLocaleDateString('es-CL', { month: 'short', year: '2-digit' }), val: meses[k].reduce((s, v) => s + v, 0) / meses[k].length, sub: meses[k].length + ' d' })), PROY_COL.t) + '</div></div>';
   d += '<div class="mod-card"><div class="mod-step-label">Días pico</div><div style="font-size:12px;margin-top:8px;color:#8b949e">' + (picos.length ? picos.sort((a, b) => b.t - a.t).slice(0, 6).map(x => '<b style="color:#d29922">' + x.k.slice(0, 5) + '</b> ' + proyNum(x.t) + ' bultos (' + proyNum(x.v) + ' volumen)').join('<br>') : 'Sin días pico registrados.') + '</div><div style="font-size:11px;color:#6e7681;margin-top:6px">Los picos suelen venir por Volumen (ingresos grandes), no por Conveyor. La proyección usa la mediana para que un pico no la distorsione, y por eso el rango probable llega más arriba.</div></div>';
   // Aciertos: el mismo método aplicado a los últimos días ya registrados (solo con datos anteriores a cada día)
-  const ac = []; for (let i = Math.max(10, hist.length - 12); i < hist.length; i++) { const q = proyPred(hist.slice(0, i), hist[i].d); if (q && q.t > 0) ac.push({ x: hist[i], p: q.t, e: (hist[i].t - q.t) / q.t, ok: hist[i].t >= q.t * mod.lo && hist[i].t <= q.t * mod.hi }); }
+  const ac = []; for (let i = Math.max(10, hist.length - 12); i < hist.length; i++) { const q = proyPred(hist.slice(0, i), hist[i].d, notasHoy > 0 ? hist[i].n : 0); if (q && q.t > 0) ac.push({ x: hist[i], p: q.t, e: (hist[i].t - q.t) / q.t, ok: hist[i].t >= q.t * mod.lo && hist[i].t <= q.t * mod.hi }); }
   if (ac.length) d += '<div class="mod-card"><div class="mod-step-label">🎯 Proyectado vs real (últimos ' + ac.length + ' días)</div><div style="font-size:12px;color:#8b949e;margin:6px 0">Dentro del rango probable: <b style="color:#fff">' + ac.filter(z => z.ok).length + ' de ' + ac.length + '</b> · error mediano ' + Math.round(100 * proyMed(ac.map(z => Math.abs(z.e)))) + '%</div>' + ac.slice().reverse().map(z => '<div style="display:flex;justify-content:space-between;font-size:12px;padding:5px 0;border-top:1px solid #21262d"><span>' + z.x.k.slice(0, 5) + ' ' + PROY_DIAS[z.x.d.getDay()].slice(0, 3) + '</span><span style="color:#8b949e">proy. ' + proyNum(z.p) + ' · real <b style="color:#fff">' + proyNum(z.x.t) + '</b></span><span style="color:' + (z.ok ? '#3fb950' : '#f85149') + '">' + (z.e >= 0 ? '+' : '') + Math.round(z.e * 100) + '% ' + (z.ok ? '✓' : '✗') + '</span></div>').join('') + '</div>';
-  d += '<div class="mod-card"><div style="font-size:11px;color:#8b949e">ℹ️ Estimación con ' + ser.length + ' días registrados. Al probar el método sobre los días pasados (' + mod.n + ' casos), el error típico fue de ±' + (mod.err != null ? Math.round(mod.err * 100) : '—') + '%. Entre más días se registren en Totales del Día, más precisa. No considera avisos de llegadas ni feriados móviles.</div></div>';
+  d += '<div class="mod-card"><div style="font-size:11px;color:#8b949e">ℹ️ Estimación con ' + ser.length + ' días registrados. Al probar el método sobre los días pasados (' + mod.n + ' casos), el error típico fue de ±' + (mod.err != null ? Math.round(mod.err * 100) : '—') + '%. ' + (notasHoy > 0 ? 'Proyección calculada con las notas de hoy.' : 'Sin las notas del día el error es alto (los días con ingresos grandes de volumen no se pueden adivinar). Ingresa las notas de hoy para afinarla.') + ' No considera avisos de llegadas.</div></div>';
   dash.innerHTML = d;
 }
 
