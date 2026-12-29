@@ -2943,17 +2943,41 @@ function _sincronizarYEjecutar(fn) {
 }
 function exportHistoryExcel() { _sincronizarYEjecutar(_exportHistoryExcel); }
 function exportHistoryPDF() { _sincronizarYEjecutar(_exportHistoryPDF); }
+// Sube a la base todo lo que esta Zebra tiene guardado y la base no: recepciones cerradas, productos enlazados, enlaces de códigos, totales del día y eliminados
+function subirLocalPendiente() {
+  return new Promise(function(res) {
+    const db = window._db, r = { recep: 0, enl: 0, alias: 0, tot: 0, elim: 0 };
+    if (!db) { res(r); return; }
+    let falta = 4; const ok = function() { if (--falta <= 0) res(r); }; setTimeout(function() { falta = 0; res(r); }, 8000);
+    try {
+      db.ref('recepciones').once('value', function(sn) {
+        try { const rem = sn.val() || {}; recLoad().forEach(function(x) { if (x.cerrada && !rem[x.id]) { _recSync[x.id] = null; r.recep++; } }); recSync(recLoad()); } catch(e) {} ok();
+      }, ok);
+      db.ref('rec_enlaces').once('value', function(sn) {
+        try { const rem = sn.val() || {}, loc = recEnlaces(), up = {}; Object.keys(loc).forEach(function(k) { if (JSON.stringify(loc[k]) !== JSON.stringify(rem[k])) { up[k] = loc[k]; r.enl++; } }); if (r.enl) db.ref('rec_enlaces').update(up); } catch(e) {} ok();
+      }, ok);
+      db.ref('alias_cod').once('value', function(sn) {
+        try { const rem = sn.val() || {}, up = {}; Object.keys(PK_ALIAS).forEach(function(k) { if (rem[k] !== PK_ALIAS[k]) { up[k] = PK_ALIAS[k]; r.alias++; } }); if (r.alias) db.ref('alias_cod').update(up); } catch(e) {} ok();
+      }, ok);
+      db.ref('totales_dia').once('value', function(sn) {
+        try { const rem = sn.val() || {}, loc = JSON.parse(localStorage.getItem('dimerc_totales_dia') || '{}'), up = {}; Object.keys(loc).forEach(function(k) { if (!rem[k]) { up[k] = loc[k]; r.tot++; } }); if (r.tot) db.ref('totales_dia').update(up); } catch(e) {} ok();
+      }, ok);
+      Object.keys(ELIM).forEach(function(k) { if (!ELIM[k].sync) { try { db.ref('elim_log/' + k).set(Object.assign({}, ELIM[k], { sync: 1 })); r.elim++; } catch(e) {} } });
+    } catch(e) { res(r); }
+  });
+}
 function sincronizarAhora(btn) {
   const t0 = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Sincronizando…'; }
   const fin = function(r) {
     if (btn) { btn.disabled = false; btn.textContent = t0; }
     try { renderModHistory(); } catch(e) {}
-    alert(r ? ('Sincronizado.\nEnviados a la base: ' + r.enviados + '\nRecibidos de la base: ' + r.recibidos + '\nPendientes por enviar: ' + r.pendientes) : 'Sin conexión con la base: no se pudo sincronizar. Los cambios quedan guardados y se enviarán solos al volver la señal.');
+    alert(r ? ('Sincronizado.\nEnviados a la base: ' + r.enviados + '\nRecibidos de la base: ' + r.recibidos + '\nPendientes por enviar: ' + r.pendientes + (r.extra ? '\n\nSubido desde esta Zebra:\n• Recepciones: ' + r.extra.recep + '\n• Productos enlazados: ' + r.extra.enl + '\n• Códigos ERP enlazados: ' + r.extra.alias + '\n• Totales del día: ' + r.extra.tot + '\n• Eliminados: ' + r.extra.elim : '')) : 'Sin conexión con la base: no se pudo sincronizar. Los cambios quedan guardados y se enviarán solos al volver la señal.');
   };
   if (!window.sincronizarHistorial) { fin(null); return; }
   let listo = false; const f = r => { if (!listo) { listo = true; fin(r); } };
-  window.sincronizarHistorial().then(f, () => f(null)); setTimeout(() => f(null), 12000);
+  subirLocalPendiente().then(u => { window.sincronizarHistorial().then(r => { if (r) r.extra = u; f(r); }, () => f(null)); });
+  setTimeout(() => f(null), 16000);
 }
 function _exportHistoryExcel() {
   const _r = histGetRange();
