@@ -1865,18 +1865,11 @@ body.locked #section-produccion{display:none!important}
 
 <div id="section-picks" style="display:none">
   <div class="mod-wrap">
-    <div class="mod-card">
-      <div class="mod-step-label">🛒 Picking por usuario</div>
-      <div class="mod-step-desc">Cada pick que hace el script en la Zebra queda aquí y se descuenta del stock de la ubicación pickeada.</div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center">
-        <select id="pk-rango" onchange="renderPicks()" style="flex:1 1 140px;min-width:140px"><option value="hoy">Hoy</option><option value="ayer">Ayer</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option></select>
-        <button class="jaula-btn" onclick="exportarPicks()">📥 Excel</button>
-      </div>
-      <div id="pk-info" class="mod-step-desc" style="margin-top:8px"></div>
-    </div>
+    <div id="pk-head"></div>
     <div id="pk-dash"></div>
     <div id="pk-regul"></div>
     <div id="pk-top"></div>
+    <div id="pk-ult"></div>
   </div>
 </div><!-- /section-picks -->
 
@@ -2530,7 +2523,7 @@ body.locked #section-produccion{display:none!important}
   </div>
 </div><!-- /section-produccion -->
 
-<script src="app-3.86cfae64.js"></script>
+<script src="app-3.5a23a945.js"></script>
 
 <!-- ═══════════ ASISTENTE DE VOZ (buscador por voz) ═══════════ -->
 <style>

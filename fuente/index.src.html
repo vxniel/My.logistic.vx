@@ -3587,18 +3587,11 @@ function nuevoProductoSave() {
 
 <div id="section-picks" style="display:none">
   <div class="mod-wrap">
-    <div class="mod-card">
-      <div class="mod-step-label">🛒 Picking por usuario</div>
-      <div class="mod-step-desc">Cada pick que hace el script en la Zebra queda aquí y se descuenta del stock de la ubicación pickeada.</div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center">
-        <select id="pk-rango" onchange="renderPicks()" style="flex:1 1 140px;min-width:140px"><option value="hoy">Hoy</option><option value="ayer">Ayer</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option></select>
-        <button class="jaula-btn" onclick="exportarPicks()">📥 Excel</button>
-      </div>
-      <div id="pk-info" class="mod-step-desc" style="margin-top:8px"></div>
-    </div>
+    <div id="pk-head"></div>
     <div id="pk-dash"></div>
     <div id="pk-regul"></div>
     <div id="pk-top"></div>
+    <div id="pk-ult"></div>
   </div>
 </div><!-- /section-picks -->
 
@@ -8775,34 +8768,143 @@ function renderPicksRegul() {
       + '<div style="color:#8b949e">📍 ' + Object.keys(o.ubs).slice(0, 3).map(recEsc).join(' · ') + (Object.keys(o.ubs).length > 3 ? ' +' + (Object.keys(o.ubs).length - 3) : '') + '<br>👤 ' + Object.keys(o.users).map(recEsc).join(', ') + ' · último ' + recEsc(recHora(o.ult)) + '</div>'
       + '<button type="button" class="mod-back-btn" style="margin-top:6px" onclick="pkVincular(\'' + recEsc(o.id) + '\')">🔗 Vincular</button></div>').join('') + '</div></div>';
 }
+/* ===== Panel de picking: filtros, indicadores, calendario, personas y productos que más salen ===== */
+let PK_UI = { modo: 'hoy', a: '', b: '', mes: '', persona: '', met: 'uni' };
+const PK_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+function pkHoy() { return getOfficialNow().toISOString().slice(0, 10); }
+function pkDiaMas(d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+function pkFTxt(d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) : ''; }
+function pkRango() {
+  const hoy = pkHoy(), m = PK_UI.modo;
+  if (m === 'hoy') return [hoy, hoy, 'hoy'];
+  if (m === 'ayer') { const y = pkDiaMas(hoy, -1); return [y, y, 'ayer']; }
+  if (m === '7') return [pkDiaMas(hoy, -6), hoy, 'los últimos 7 días'];
+  if (m === '30') return [pkDiaMas(hoy, -29), hoy, 'los últimos 30 días'];
+  if (m === 'mes') return [hoy.slice(0, 7) + '-01', hoy, 'este mes'];
+  const a = PK_UI.a || hoy, b = PK_UI.b || a;
+  return [a, b, a === b ? pkFTxt(a) + '/' + a.slice(0, 4) : pkFTxt(a) + ' al ' + pkFTxt(b)];
+}
+function pkNomR(r) { return pkNorm(r.user) || 'SIN IDENTIFICAR'; }
+function pkLista() {
+  const [a, b] = pkRango();
+  return Object.keys(PICKS).map(k => PICKS[k]).filter(r => r.dia >= a && r.dia <= b && (!PK_UI.persona || pkNomR(r) === PK_UI.persona)).sort((x, y) => (x.ts < y.ts ? -1 : 1));
+}
+function pkSet(m) { PK_UI.modo = m; PK_UI.mes = ''; if (m === 'cal' && !PK_UI.a) { PK_UI.a = PK_UI.b = pkHoy(); } renderPicks(); }
+function pkCalTap(d) {
+  if (PK_UI.modo !== 'cal' || PK_UI.a !== PK_UI.b) { PK_UI.modo = 'cal'; PK_UI.a = PK_UI.b = d; }
+  else if (d < PK_UI.a) { PK_UI.b = PK_UI.a; PK_UI.a = d; } else PK_UI.b = d;
+  renderPicks();
+}
+function pkMesNav(n) {
+  const base = PK_UI.mes || pkRango()[1].slice(0, 7); let y = +base.slice(0, 4), m = +base.slice(5, 7) - 1 + n;
+  while (m < 0) { m += 12; y--; } while (m > 11) { m -= 12; y++; }
+  PK_UI.mes = y + '-' + ('0' + (m + 1)).slice(-2); renderPicks();
+}
+function pkPersonaSet(u) { PK_UI.persona = (PK_UI.persona === u || !u) ? '' : u; renderPicks(); }
+function pkMetSet(m) { PK_UI.met = m; renderPicks(); }
+function pkBarrasSvg(items, fmtv) {
+  const rh = 22, lw = 150, mw = 170, mx = Math.max.apply(null, items.map(x => x.v).concat([0.0001])), H = items.length * rh + 4;
+  let g = '';
+  items.forEach((x, i) => {
+    const bw = Math.max(2, Math.round(x.v / mx * mw)), y = i * rh;
+    g += '<text x="0" y="' + (y + 15) + '" font-size="10" fill="#c9d1d9">' + recEsc(x.l) + '</text><rect x="' + lw + '" y="' + (y + 4) + '" width="' + bw + '" height="14" rx="3" fill="' + (i < 3 ? '#d29922' : '#1f6feb') + '"/><text x="' + (lw + bw + 4) + '" y="' + (y + 15) + '" font-size="10" fill="#8b949e">' + fmtv(x.v) + '</text>';
+  });
+  return '<svg viewBox="0 0 360 ' + H + '" style="width:100%;height:auto;display:block">' + g + '</svg>';
+}
 function renderPicks() {
   const dash = document.getElementById('pk-dash'); if (!dash) return;
   try { renderPicksRegul(); } catch (e) { console.error('picks regul', e); }
   try { renderPicksTop(); } catch (e) { console.error('picks top', e); }
-  const lista = pkLista(), st = pkStats(lista), vivos = lista.filter(r => !r.und), rg = pkRango()[2];
-  document.getElementById('pk-info').textContent = vivos.length + ' picks ' + (rg === 'hoy' || rg === 'ayer' ? rg : 'en ' + rg) + (lista.length > vivos.length ? ' (' + (lista.length - vivos.length) + ' deshechos)' : '');
-  if (!lista.length) { dash.innerHTML = '<div class="mod-card" style="margin-top:10px;color:#8b949e">Aún no hay picks registrados en este período. Se registran solos cuando el script de la Zebra marca un bulto piqueado (elige 👤 quién eres en el script).</div>'; return; }
-  const tot = vivos.reduce((a, r) => a + (parseFloat(r.cant) || 0), 0), max = Math.max.apply(null, st.map(o => o.lineas).concat([1]));
-  const tile = (n, l) => '<div style="flex:1 1 90px;background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px;text-align:center"><div style="font-size:20px;font-weight:700;color:#58a6ff">' + n + '</div><div style="font-size:11px;color:#8b949e">' + l + '</div></div>';
-  let h = '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">' + tile(vivos.length.toLocaleString('es-CL'), 'picks') + tile(tot.toLocaleString('es-CL'), 'unidades') + tile(vivos.filter(r => r.bulto).length, 'bultos terminados') + tile(st.length, 'personas') + '</div>';
-  h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">👥 Por persona</div>';
-  st.forEach(o => {
-    const zs = Object.keys(o.zonas).sort().map(z => recEsc(planNomZona(z)) + ' ' + o.zonas[z]).join(' · ');
+  const hoy = pkHoy(), rg = pkRango(), lista = pkLista(), vivos = lista.filter(r => !r.und), st = pkStats(lista).sort((x, y) => y.uni - x.uni);
+  const fmt = (v, d) => (+v).toLocaleString('es-CL', { maximumFractionDigits: d == null ? 0 : d });
+  const chip = (act, txt, fn) => '<button type="button" class="jaula-btn" onclick="' + fn + '" style="padding:7px 10px;font-size:12px;margin:0 6px 6px 0;' + (act ? 'background:#1f6feb;color:#fff;border-color:#1f6feb' : '') + '">' + txt + '</button>';
+  // ── cabecera con filtros
+  const head = document.getElementById('pk-head');
+  if (head) head.innerHTML = '<div class="mod-card"><div style="display:flex;justify-content:space-between;align-items:center"><div class="mod-step-label">🛒 Panel de picking</div><button class="jaula-btn" onclick="exportarPicks()">📥 Excel</button></div>'
+    + '<div class="mod-step-desc">Cada pick que hace el script en la Zebra queda aquí y se descuenta del stock de la ubicación pickeada.</div>'
+    + '<div style="margin-top:10px">' + chip(PK_UI.modo === 'hoy', 'Hoy', "pkSet('hoy')") + chip(PK_UI.modo === 'ayer', 'Ayer', "pkSet('ayer')") + chip(PK_UI.modo === '7', '7 días', "pkSet('7')") + chip(PK_UI.modo === '30', '30 días', "pkSet('30')") + chip(PK_UI.modo === 'mes', 'Este mes', "pkSet('mes')") + chip(PK_UI.modo === 'cal', '📅 ' + (PK_UI.modo === 'cal' ? rg[2] : 'Calendario'), "pkSet('cal')") + '</div>'
+    + '<div style="font-size:12px;color:#8b949e">Mostrando <b style="color:#e6edf3">' + recEsc(rg[2]) + '</b>' + (PK_UI.persona ? ' · 👤 <b style="color:#58a6ff">' + recEsc(PK_UI.persona) + '</b> <a href="#" onclick="pkPersonaSet(\'\');return false" style="color:#f85149">✕ quitar</a>' : '') + (lista.length > vivos.length ? ' · ' + (lista.length - vivos.length) + ' deshechos' : '') + '</div></div>';
+  // ── indicadores
+  const tot = vivos.reduce((a, r) => a + (parseFloat(r.cant) || 0), 0), dxp = {};
+  vivos.forEach(r => { dxp[r.dia] = (dxp[r.dia] || 0) + 1; });
+  const pico = Object.keys(dxp).sort((a, b) => dxp[b] - dxp[a])[0], nd = pkDiasEntre(rg[0], rg[1] > hoy ? hoy : rg[1]);
+  const pp = {}, ubsP = {};
+  vivos.filter(r => r.ap !== 'sin_prod').forEach(r => { const c = (pkResolverCod(r.rc || r.cod, r.ub) || {}).cod || String(r.cod), o = pp[c] || (pp[c] = { c, uni: 0, n: 0, dias: {} }); o.uni += parseFloat(r.cant) || 0; o.n++; o.dias[r.dia] = 1; pkUbAdd(ubsP, c, r); });
+  const prods = Object.keys(pp).map(k => pp[k]);
+  const kpi = (n, l, c1, c2, bd) => '<div style="flex:1 1 44%;min-width:140px;margin:0 4px 8px;border:1px solid ' + bd + ';border-radius:12px;padding:12px 14px;background:linear-gradient(135deg,' + c1 + ',' + c2 + ')"><div style="font-size:26px;font-weight:800;color:#fff;line-height:1.1">' + n + '</div><div style="font-size:11px;font-weight:700;color:#e6edf3;opacity:.85;letter-spacing:.4px;margin-top:2px">' + l + '</div></div>';
+  let h = '<div style="display:flex;flex-wrap:wrap;margin:10px -4px 0">'
+    + kpi(fmt(vivos.length), 'PICKS', '#0d2a5c', '#1157c9', '#388bfd') + kpi(fmt(tot), 'UNIDADES PICKEADAS', '#0c3a1a', '#1a7f37', '#3fb950')
+    + kpi(st.length, 'PERSONAS PICKEANDO', '#4a2a06', '#b35900', '#f0883e') + kpi(prods.length, 'PRODUCTOS DISTINTOS', '#2d1a5c', '#7a3fd4', '#a371f7')
+    + kpi(fmt(vivos.length / nd, 1), 'PICKS POR DÍA (PROMEDIO)', '#0a3a3a', '#12807f', '#39c5bb') + kpi(pico ? pkFTxt(pico) + ' · ' + dxp[pico] : '—', 'DÍA CON MÁS PICKS', '#4d1220', '#b42340', '#f85149') + '</div>';
+  // ── calendario
+  const dc = {}, hasDet = {};
+  Object.keys(PICKS).forEach(k => { const r = PICKS[k]; if (!r || r.und || !r.dia || (PK_UI.persona && pkNomR(r) !== PK_UI.persona)) return; dc[r.dia] = (dc[r.dia] || 0) + 1; hasDet[r.dia] = 1; });
+  if (!PK_UI.persona) Object.keys(PK_TOTAL).forEach(c => { const dd = PK_TOTAL[c] && PK_TOTAL[c].dias; if (!dd) return; Object.keys(dd).forEach(k => { const d = k.slice(0, 4) + '-' + k.slice(4, 6) + '-' + k.slice(6, 8); if (hasDet[d]) return; dc[d] = (dc[d] || 0) + dd[k]; }); });
+  const mes = PK_UI.mes || rg[1].slice(0, 7), y0 = +mes.slice(0, 4), m0 = +mes.slice(5, 7) - 1, dm = new Date(Date.UTC(y0, m0 + 1, 0)).getUTCDate(), off = (new Date(Date.UTC(y0, m0, 1)).getUTCDay() + 6) % 7;
+  let mxm = 1, tm = 0, dact = 0; for (let d = 1; d <= dm; d++) { const c = dc[mes + '-' + ('0' + d).slice(-2)] || 0; if (c > mxm) mxm = c; tm += c; if (c) dact++; }
+  let cal = '<div class="mod-card" style="margin-top:2px"><div style="display:flex;justify-content:space-between;align-items:center"><button class="jaula-btn" onclick="pkMesNav(-1)" style="padding:6px 12px">◀</button><div class="mod-step-label" style="margin:0">📅 ' + PK_MESES[m0] + ' ' + y0 + '</div><button class="jaula-btn" onclick="pkMesNav(1)" style="padding:6px 12px">▶</button></div>'
+    + '<table style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:3px;margin-top:8px"><tr>' + ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => '<th style="font-size:11px;color:#8b949e;font-weight:600">' + x + '</th>').join('') + '</tr><tr>';
+  for (let i = 0; i < off; i++) cal += '<td></td>';
+  for (let d = 1, col = off; d <= dm; d++, col++) {
+    if (col === 7) { cal += '</tr><tr>'; col = 0; }
+    const ds = mes + '-' + ('0' + d).slice(-2), c = dc[ds] || 0, fut = ds > hoy, sel = ds >= rg[0] && ds <= rg[1] && PK_UI.modo !== 'x';
+    cal += '<td ' + (fut ? '' : 'onclick="pkCalTap(\'' + ds + '\')"') + ' style="text-align:center;padding:5px 0;border-radius:6px;background:' + (c ? 'rgba(35,134,54,' + (0.18 + 0.72 * c / mxm).toFixed(2) + ')' : '#0d1117') + ';border:' + (sel ? '2px solid #58a6ff' : (ds === hoy ? '1px solid #8b949e' : '1px solid #21262d')) + ';' + (fut ? 'opacity:.35' : '') + '"><div style="font-size:13px;color:#e6edf3;font-weight:' + (ds === hoy ? '800' : '500') + '">' + d + '</div><div style="font-size:10px;color:#c9d1d9">' + (c || '·') + '</div></td>';
+  }
+  cal += '</tr></table><div style="font-size:11px;color:#8b949e;margin-top:6px">Toca un día para verlo; toca otro para ver un rango. Número = picks del día · más verde = más movimiento.<br><b style="color:#c9d1d9">' + fmt(tm) + '</b> picks en el mes · ' + dact + ' días con actividad' + (PK_UI.persona ? ' (solo ' + recEsc(PK_UI.persona) + ')' : '') + '. El detalle (personas y productos) se guarda ~35 días.</div></div>';
+  h += cal;
+  // ── flujo (por hora si es un día, por día si es un rango)
+  const un = rg[0] === rg[1];
+  const sc = {}, nb = [];
+  if (un) { vivos.forEach(r => { const hr = parseInt(recHora(r.ts).slice(0, 2), 10); if (!isNaN(hr)) sc[hr] = (sc[hr] || 0) + 1; }); for (let x = 6; x <= 20; x++) nb.push({ k: x, l: x + 'h', v: sc[x] || 0 }); }
+  else { const d1 = rg[1] > hoy ? hoy : rg[1]; for (let d = rg[0]; d <= d1; d = pkDiaMas(d, 1)) nb.push({ k: d, l: pkFTxt(d), v: dc[d] || 0 }); }
+  if (nb.length > 1) {
+    const mxb = Math.max.apply(null, nb.map(x => x.v).concat([1])), bw = 340 / nb.length;
+    h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">📈 ' + (un ? 'Picks por hora' : 'Picks por día') + '</div><svg viewBox="0 0 360 110" style="width:100%;height:auto;display:block;margin-top:6px">'
+      + nb.map((x, i) => { const bh = x.v ? Math.max(3, Math.round(x.v / mxb * 80)) : 1; return '<rect x="' + (10 + i * bw + 1) + '" y="' + (90 - bh) + '" width="' + Math.max(2, bw - 2).toFixed(1) + '" height="' + bh + '" rx="2" fill="' + (x.v ? '#238636' : '#21262d') + '"/>' + (x.v && nb.length <= 16 ? '<text x="' + (10 + i * bw + bw / 2) + '" y="' + (86 - bh) + '" font-size="8" fill="#c9d1d9" text-anchor="middle">' + x.v + '</text>' : ''); }).join('')
+      + '<text x="10" y="106" font-size="9" fill="#6e7681">' + nb[0].l + '</text><text x="350" y="106" font-size="9" fill="#6e7681" text-anchor="end">' + nb[nb.length - 1].l + '</text></svg></div>';
+  }
+  // ── personas
+  const totU = Math.max(tot, 1), maxU = st.length ? Math.max(st[0].uni, 1) : 1;
+  h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">👥 Personas que pickean</div><div class="mod-step-desc">Toca una persona para filtrar todo el panel por ella.</div>';
+  if (!st.length) h += '<div style="color:#8b949e;padding:8px 0">Aún no hay picks en este período. Se registran solos cuando el script de la Zebra marca un bulto piqueado (elige 👤 quién eres en el script).</div>';
+  st.forEach((o, i) => {
+    const zs = Object.keys(o.zonas).sort().map(z => recEsc(planNomZona(z)) + ' ' + o.zonas[z]).join(' · '), selp = PK_UI.persona === o.u;
     const top = Object.keys(o.prods).sort((a, b) => o.prods[b] - o.prods[a]).slice(0, 3).map(c => { const p = pkResolverCod(c); return recEsc(c) + (p ? ' ' + recEsc(p.desc.slice(0, 22)) : '') + ' · 📍 ' + pkUbTxt(c, o.ubs[c]) + ' (' + o.prods[c] + ')'; }).join('<br>');
-    h += '<div style="margin-top:12px;padding-top:10px;border-top:1px solid #21262d"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + recEsc(o.u) + '</b><span style="color:#8b949e">' + o.lineas + ' picks · ' + o.uni.toLocaleString('es-CL') + ' un</span></div>'
-      + '<div style="height:8px;background:#161b22;border-radius:4px;margin:6px 0"><div style="height:8px;width:' + Math.round(o.lineas / max * 100) + '%;background:#238636;border-radius:4px"></div></div>'
+    h += '<div style="margin-top:10px;padding:8px;border-radius:8px;border:1px solid ' + (selp ? '#58a6ff' : '#21262d') + '" onclick="pkPersonaSet(decodeURIComponent(\'' + encodeURIComponent(o.u) + '\'))"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + (i + 1) + '. ' + recEsc(o.u) + '</b><span style="color:#8b949e">' + fmt(o.lineas) + ' picks · ' + fmt(o.uni) + ' un · ' + Math.round(o.uni / totU * 100) + '%</span></div>'
+      + '<div style="height:8px;background:#161b22;border-radius:4px;margin:6px 0"><div style="height:8px;width:' + Math.max(3, Math.round(o.uni / maxU * 100)) + '%;background:#238636;border-radius:4px"></div></div>'
       + '<div style="font-size:12px;color:#8b949e">⏱ ' + (o.horas ? o.horas.toFixed(1) + ' h activo' : '—') + (o.porHora ? ' · ' + o.porHora + ' picks/hora' : '') + ' · 📦 ' + o.bultos + ' bultos · zonas: ' + (zs || '—')
       + (o.conZona ? '<br>🎯 en su zona de rotación: ' + Math.round((o.conZona - o.fuera) / o.conZona * 100) + '% (' + o.fuera + ' fuera de ella)' : '') + (o.sinCant ? '<br>⚠️ ' + o.sinCant + ' sin cantidad leída' : '') + '</div>'
       + '<div style="font-size:11px;color:#6e7681;margin-top:4px">Más pickeados: ' + (top || '—') + '</div></div>';
   });
   h += '</div>';
-  h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">🧾 Últimos picks</div><div style="max-height:420px;overflow:auto;margin-top:6px">';
+  // ── productos que más salen (gráfico + ranking con % acumulado)
+  const met = PK_UI.met, kf = o => (met === 'n' ? o.n : o.uni);
+  prods.sort((a, b) => kf(b) - kf(a) || b.n - a.n);
+  const tk = prods.reduce((a, o) => a + kf(o), 0) || 1;
+  let acc = 0, p80 = 0; prods.forEach((o, i) => { acc += kf(o); o.acc = acc / tk; if (!p80 && o.acc >= 0.8) p80 = i + 1; });
+  const btn = (act, txt, fn) => '<button type="button" onclick="' + fn + '" class="jaula-btn" style="flex:1;padding:7px 4px;font-size:12px;' + (act ? 'background:#1f6feb;color:#fff;border-color:#1f6feb' : '') + '">' + txt + '</button>';
+  h += '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">📦 Productos que más salen</div><div class="mod-step-desc">' + recEsc(rg[2]) + (PK_UI.persona ? ' · ' + recEsc(PK_UI.persona) : '') + '</div>'
+    + '<div style="display:flex;margin-top:8px">' + btn(met === 'uni', 'Por unidades', "pkMetSet('uni')") + '<span style="width:6px"></span>' + btn(met === 'n', 'Por veces pickeado', "pkMetSet('n')") + '</div>';
+  if (!prods.length) h += '<div style="color:#8b949e;padding:8px 0">Aún no hay picks en este período.</div>';
+  else {
+    h += '<div style="margin-top:10px">' + pkBarrasSvg(prods.slice(0, 10).map(o => { const p = pkResolverCod(o.c); return { l: o.c + ' ' + (p ? p.desc.slice(0, 18) : ''), v: kf(o) }; }), v => fmt(v)) + '</div>'
+      + '<div style="font-size:12px;color:#8b949e;margin:6px 0">' + prods.length + ' productos · ' + fmt(tk) + (met === 'n' ? ' picks' : ' un') + ' · <b style="color:#d29922">' + p80 + (p80 === 1 ? ' producto concentra' : ' productos concentran') + ' el 80%</b> del total.</div>';
+    prods.slice(0, 20).forEach((o, i) => {
+      const p = pkResolverCod(o.c);
+      h += '<div style="padding:6px 0;border-top:1px solid #21262d;font-size:12px"><div style="display:flex;justify-content:space-between;gap:8px"><span><b style="color:#58a6ff">' + (i + 1) + '.</b> ' + recEsc(o.c) + ' ' + recEsc(p ? p.desc.slice(0, 30) : '') + '</span><b>' + fmt(kf(o)) + '</b></div>'
+        + '<div style="color:#8b949e;font-size:11px">📍 ' + pkUbTxt(o.c, ubsP[o.c]) + ' · ' + fmt(o.uni) + ' un · ' + o.n + ' picks · ' + Object.keys(o.dias).length + ' d · ' + Math.round(kf(o) / tk * 100) + '% (acum. ' + Math.round(o.acc * 100) + '%)</div></div>';
+    });
+  }
+  dash.innerHTML = h + '</div>';
+  // ── últimos picks
+  const ult = document.getElementById('pk-ult'); if (!ult) return;
+  let u = '<div class="mod-card" style="margin-top:10px"><div class="mod-step-label">🧾 Últimos picks</div><div style="max-height:420px;overflow:auto;margin-top:6px">';
   lista.filter(r => r.ap !== 'sin_prod' || r.und).reverse().slice(0, 60).forEach(r => {
     const p = pkResolverCod(r.rc || r.cod, r.ub), est = r.und ? '↩ deshecho' : (r.ap === 'sin_prod' ? '⚠️ producto no está en la app <a href="#" onclick="pkVincular(\'' + recEsc(r.id) + '\');return false" style="color:#58a6ff">🔗 vincular</a>' : (r.ap === 'sin_cant' || !r.cant ? '⚠️ sin cantidad' : (r.ap ? '−' + (r.apl != null ? r.apl : r.cant) + ' un · stock ' + (r.stk != null ? r.stk : '') : '⏳ pendiente')));
-    h += '<div style="padding:7px 0;border-bottom:1px solid #21262d;font-size:12px;' + (r.und ? 'opacity:.5' : '') + '"><div style="display:flex;justify-content:space-between;gap:6px"><span>' + recHora(r.ts) + ' · <b>' + recEsc(pkNorm(r.user) || 'SIN IDENTIFICAR') + '</b></span><span style="color:#8b949e">' + est + '</span></div>'
+    u += '<div style="padding:7px 0;border-bottom:1px solid #21262d;font-size:12px;' + (r.und ? 'opacity:.5' : '') + '"><div style="display:flex;justify-content:space-between;gap:6px"><span>' + recHora(r.ts) + ' · <b>' + recEsc(pkNorm(r.user) || 'SIN IDENTIFICAR') + '</b></span><span style="color:#8b949e">' + est + '</span></div>'
       + '<div>' + recEsc(p ? p.cod : r.cod) + ' ' + recEsc(p ? p.desc.slice(0, 34) : '') + '</div><div style="color:#8b949e">' + recEsc(r.ub) + ' · ' + (r.cant || '?') + ' un' + (r.bulto ? ' · bulto terminado' : '') + (r.und ? '' : ' <a href="#" onclick="pickDeshacer(\'' + recEsc(r.id) + '\');return false" style="color:#f0883e;margin-left:8px">↩ deshacer</a>') + '</div></div>';
   });
-  dash.innerHTML = h + '</div></div>';
+  ult.innerHTML = u + '</div></div>';
 }
 
 /* ===== Productos más pickeados (día / mes / total), independiente del filtro de fechas de arriba ===== */
