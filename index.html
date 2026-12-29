@@ -419,7 +419,10 @@ body.locked #section-produccion{display:none!important}
 /* ===== MODIFICACIONES ===== */
 .mod-wrap{padding:12px;display:flex;flex-direction:column;gap:10px}
 .mod-card{background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:14px}
-.indic-card{border-radius:8px;padding:16px;display:flex;flex-direction:column;justify-content:space-between;min-height:88px}
+.indic-card{border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;min-height:74px;box-sizing:border-box}
+.indic-grid{display:flex;flex-wrap:wrap;margin:12px -4px 4px}
+.indic-grid .indic-card{margin:0 4px 8px;flex:0 0 auto;width:calc(50% - 8px)}
+.indic-grid3 .indic-card{width:calc(33.333% - 8px)}
 
 /* ===== Mapa de bodega (rack visto de frente) ===== */
 #section-mapa{--mp-bg:#0f1624;--mp-surface:#172238;--mp-surface2:#1f2c46;--mp-fg:#e8edf6;--mp-muted:#93a0b8;--mp-line:#2b3a58;--mp-beam:#f2b01e;--mp-upright:#6d9be8;--mp-hit:#ff8a3d;--mp-zero:#6b7690;--mp-heat0:#1f2c46;--mp-heat1:#5a4a18;--mp-heat2:#b98313;--mp-heat3:#f2b01e;--mp-disp:'Barlow Condensed','Arial Narrow',sans-serif;--mp-mono:ui-monospace,'IBM Plex Mono',monospace}
@@ -478,13 +481,13 @@ body.locked #section-produccion{display:none!important}
 .mp-detail li.z .s{color:var(--mp-zero)}
 .mp-note{color:var(--mp-muted);font-size:12px;margin:0}
 #section-mapa button:focus-visible,#section-mapa input:focus-visible{outline:3px solid var(--mp-hit);outline-offset:2px}
-.indic-card .indic-num{font-size:30px;font-weight:800;line-height:1}
-.indic-card .indic-label{font-size:11px;font-weight:600;letter-spacing:.03em;margin-top:6px;text-transform:uppercase;opacity:.9}
-.indic-red{background:#2a0a0a;border:1px solid #f85149;color:#f85149}
-.indic-orange{background:#2a1800;border:1px solid #f0883e;color:#f0883e}
-.indic-green{background:#0d2a13;border:1px solid #3fb950;color:#3fb950}
-.indic-blue{background:#0d2136;border:1px solid #58a6ff;color:#58a6ff}
-.indic-purple{background:#1f0d2e;border:1px solid #bc8cff;color:#bc8cff}
+.indic-card .indic-num{font-size:26px;font-weight:800;line-height:1.1;color:#fff}
+.indic-card .indic-label{font-size:11px;font-weight:700;letter-spacing:.4px;margin-top:2px;text-transform:uppercase;color:#e6edf3;opacity:.85}
+.indic-red{background:linear-gradient(135deg,#4d1220,#b42340);border:1px solid #f85149;color:#f85149}
+.indic-orange{background:linear-gradient(135deg,#4a2a06,#b35900);border:1px solid #f0883e;color:#f0883e}
+.indic-green{background:linear-gradient(135deg,#0c3a1a,#1a7f37);border:1px solid #3fb950;color:#3fb950}
+.indic-blue{background:linear-gradient(135deg,#0d2a5c,#1157c9);border:1px solid #388bfd;color:#58a6ff}
+.indic-purple{background:linear-gradient(135deg,#2d1a5c,#7a3fd4);border:1px solid #a371f7;color:#bc8cff}
 .indic-total-item{display:flex;flex-direction:column;align-items:center;gap:4px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px 18px;min-width:80px}
 .indic-total-item .indic-total-num{font-size:22px;font-weight:800;color:#e6edf3}
 .indic-total-item .indic-total-lbl{font-size:10px;color:#7d8590;text-transform:uppercase;letter-spacing:.03em}
@@ -1686,12 +1689,12 @@ body.locked #section-produccion{display:none!important}
       </div>
     </div>
 
-    <div id="indic-cards-stock" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:12px 0"></div>
+    <div id="indic-cards-stock" class="indic-grid"></div>
 
     <div class="mod-card">
       <div class="mod-step-label">📦 Estado del Inventario</div>
     </div>
-    <div id="indic-cards-inventario" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0"></div>
+    <div id="indic-cards-inventario" class="indic-grid indic-grid3"></div>
     <div style="display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap">
       <button class="mod-back-btn" onclick="exportInventarioPDF('todos')">📄 PDF Todos</button>
       <button class="mod-back-btn" onclick="exportInventarioPDF('bodega')">📄 PDF En Bodega</button>
@@ -1701,12 +1704,12 @@ body.locked #section-produccion{display:none!important}
     <div class="mod-card">
       <div class="mod-step-label">⏰ Vencimientos</div>
     </div>
-    <div id="indic-cards-vcto" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:12px 0"></div>
+    <div id="indic-cards-vcto" class="indic-grid"></div>
 
     <div class="mod-card">
       <div class="mod-step-label">📦 Zonas / Calles</div>
     </div>
-    <div id="indic-cards-zonas" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:12px 0"></div>
+    <div id="indic-cards-zonas" class="indic-grid"></div>
 
     <div class="mod-card">
       <div class="mod-step-label">🅿️ Rack Vz Disponible</div>
