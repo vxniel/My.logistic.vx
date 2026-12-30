@@ -5890,7 +5890,8 @@ function _setupFirebase() {
 
     // ── Escuchar cambios ──────────────
     const _fbStartTs = Date.now();
-    const _fbBaseTs = new Date('2026-12-30T19:55:00Z').getTime(); // base de datos actualizada 30-12 16:55 (UTC-3)
+    const _fbBaseTs = new Date('2026-11-02T14:55:00Z').getTime(); // historial, consecutivos, bultos, pedidos, vencimientos y productos nuevos se reproducen desde aquí
+    const _fbDataTs = new Date('2026-12-30T03:00:00Z').getTime(); // Excel de productos y ubicaciones del 30-12: los cambios de ubicación anteriores a hoy ya vienen incluidos
     // Guarda un cambio recibido de Firebase en el historial local correspondiente,
     // evitando duplicados si el propio dispositivo ya lo tenía registrado.
     const _histBuf = {}; let _histT = null;
@@ -5952,6 +5953,7 @@ function _setupFirebase() {
       // Cambios anteriores a la última actualización masiva de la base (16-10) ya vienen
       // incluidos en DATA: se ignoran para no pisar datos nuevos.
       if (changeTs && changeTs < _fbBaseTs) return;
+      if (changeTs && changeTs < _fbDataTs && d.tipo === 'ubic') return;
       // Cambios posteriores a la base pero anteriores a esta conexión: se REAPLICAN a DATA
       // (reproducción del log) para que un dispositivo que estaba cerrado/offline se ponga
       // al día. 'stock' no se reaplica aquí: su estado vive en estado_stock.
