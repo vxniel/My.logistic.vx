@@ -8854,6 +8854,34 @@ function pkMesNav(n) {
   while (m < 0) { m += 12; y--; } while (m > 11) { m -= 12; y++; }
   PK_UI.mes = y + '-' + ('0' + (m + 1)).slice(-2); renderPicks();
 }
+// Asignar a una persona los picks "SIN IDENTIFICAR" del período visible (solo VURRA y VXNIEL)
+function pkPuedeAsignar() { const y = pkNorm(window._loggedUser); return y === 'VURRA' || y === 'VXNIEL'; }
+function pkSinIdLista() { const [a, b] = pkRango(); return Object.keys(PICKS).map(k => PICKS[k]).filter(r => !r.und && !pkNorm(r.user) && r.dia >= a && r.dia <= b && (!PK_UI.piso || pkPisoR(r) === PK_UI.piso)); }
+function pkUsuariosLista() {
+  const o = {}; Object.keys(USERS).forEach(u => { if (u !== 'VICTOR URRA' && u !== 'JPGALVEZ') o[u] = 1; });
+  Object.keys(PICKS).forEach(k => { const u = pkNorm(PICKS[k].user); if (u) o[u] = 1; });
+  return Object.keys(o).sort();
+}
+function pkAsignarAbrir() {
+  if (!pkPuedeAsignar()) { pkModal('🔒 Sin permiso', 'Solo los usuarios VURRA y VXNIEL pueden asignar picks sin identificar a una persona.', false, 'Entendido', () => {}); return; }
+  const L = pkSinIdLista(); if (!L.length) { pkModal('👤 Asignar a usuario', 'No hay picks sin identificar en este período.', false, 'OK', () => {}); return; }
+  const old = document.getElementById('pk-modal'); if (old) old.remove();
+  const m = document.createElement('div'); m.id = 'pk-modal';
+  m.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:99999;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:12px';
+  m.innerHTML = '<div style="background:#161b22;border:1px solid #30363d;border-radius:10px;padding:14px;max-width:420px;width:100%;max-height:95%;overflow:auto"><div style="font-weight:700;margin-bottom:6px">👤 Asignar a usuario</div><div style="font-size:13px;color:#c9d1d9;margin-bottom:8px">Se asignarán <b>' + L.length + ' picks</b> sin identificar de este período. Toca el nombre de la persona:</div><div id="pk-asig-lista"></div><button type="button" id="pk-modal-no" class="jaula-btn" style="width:100%;margin-top:8px">Cancelar</button></div>';
+  document.body.appendChild(m);
+  const box = document.getElementById('pk-asig-lista');
+  pkUsuariosLista().forEach(u => { const b = document.createElement('button'); b.type = 'button'; b.className = 'jaula-btn'; b.style.cssText = 'display:inline-block;margin:0 6px 6px 0;padding:9px 12px;font-size:13px'; b.textContent = u; b.onclick = () => pkAsignarConfirmar(u, L.length); box.appendChild(b); });
+  document.getElementById('pk-modal-no').onclick = () => m.remove();
+}
+function pkAsignarConfirmar(u, n) {
+  pkModal('Confirmar asignación', 'Asignar ' + n + ' picks sin identificar a ' + u + '.\nEsto cambia los reportes de picking de esa persona.', false, 'Asignar', () => {
+    if (!pkPuedeAsignar()) return 'Sin permiso.';
+    const L = pkSinIdLista(), db = window._db, yo = pkNorm(window._loggedUser); if (!db) return 'Sin conexión a la base.';
+    L.forEach(r => { r.user = u; try { db.ref('picks/' + r.id).update({ user: u, user_asig: yo }); } catch(e) {} });
+    PK_UI.persona = ''; renderPicks(); return '';
+  });
+}
 function pkPersonaSet(u) { PK_UI.persona = (PK_UI.persona === u || !u) ? '' : u; renderPicks(); }
 function pkMetSet(m) { PK_UI.met = m; renderPicks(); }
 function pkBarrasSvg(items, fmtv) {
@@ -8929,7 +8957,8 @@ function renderPicks() {
       + '<div style="height:8px;background:#161b22;border-radius:4px;margin:6px 0"><div style="height:8px;width:' + Math.max(3, Math.round(o.uni / maxU * 100)) + '%;background:#238636;border-radius:4px"></div></div>'
       + '<div style="font-size:12px;color:#8b949e">⏱ ' + (o.horas ? o.horas.toFixed(1) + ' h activo' : '—') + (o.porHora ? ' · ' + o.porHora + ' picks/hora' : '') + ' · 📦 ' + o.bultos + ' bultos · zonas: ' + (zs || '—')
       + (o.conZona ? '<br>🎯 en su zona de rotación: ' + Math.round((o.conZona - o.fuera) / o.conZona * 100) + '% (' + o.fuera + ' fuera de ella)' : '') + (o.sinCant ? '<br>⚠️ ' + o.sinCant + ' sin cantidad leída' : '') + '</div>'
-      + '<div style="font-size:11px;color:#6e7681;margin-top:4px">Más pickeados: ' + (top || '—') + '</div></div>';
+      + '<div style="font-size:11px;color:#6e7681;margin-top:4px">Más pickeados: ' + (top || '—') + '</div>'
+      + (o.u === 'SIN IDENTIFICAR' ? '<button type="button" class="jaula-btn" style="width:100%;margin-top:8px;padding:9px;font-size:13px;background:#1f6feb;color:#fff;border-color:#1f6feb" onclick="event.stopPropagation();pkAsignarAbrir()">👤 Asignar a usuario' + (pkPuedeAsignar() ? '' : ' 🔒') + '</button>' : '') + '</div>';
   });
   h += '</div>';
   // ── productos que más salen (gráfico + ranking con % acumulado)
